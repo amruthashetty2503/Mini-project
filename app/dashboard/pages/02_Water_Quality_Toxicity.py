@@ -342,97 +342,18 @@ def render_page() -> None:
             unsafe_allow_html=True,
         )
 
-    # Advanced Models & Formulas (Tucked away neatly in expander for researchers/tests)
-    st.markdown("<br>", unsafe_allow_html=True)
-    with st.expander("🔬 View Detailed Chemistry & Machine Learning Models (Advanced / Agronomist)", expanded=False):
-        st.markdown("#### Emerson (1975) Aqueous Ammonia Dissociation Chemistry")
-        st.caption(f"Chemical equilibrium fraction: pKa = {pka:.3f} at {temp_val:.1f} °C, un-ionized fraction = {format_percentage(f_pct, 2)}.")
-        st.markdown(
-            f"""
-            • Molecular weight conversion factor: <code>{'17.031 / 14.007' if mw_applied else 'Not applied (molecular NH3)'}</code><br>
-            • <strong>Test-Kit Note:</strong> The value <strong>2.0 mg/L TAN</strong> represents a chemical test-kit graduation mark, NOT a validated biological toxicity threshold.
-            """,
-            unsafe_allow_html=True,
-        )
-
-        st.markdown("---")
-        st.markdown("#### Experimental Machine Learning Screening Models")
-        st.caption("All models below are experimental research screening proxies. They are NOT certified laboratory assays or emergency alarms.")
-
-        registry = get_model_registry()
-
-        # Exp 1
-        st.markdown("##### Experiment 1: Ammonia Soft-Sensor Proxy (Random Forest)")
-        exp1_payload = {
-            "dissolved_oxygen_mg_l": do_val,
-            "ph": ph_val,
-            "temp_c": temp_val,
-            "turbidity_cm": 25.0,
-            "tds_ppt": 1.2,
-        }
-        try:
-            exp1_res = registry.predict_ammonia_soft_sensor(exp1_payload)
-            exp1_nh3 = exp1_res.get("estimated_nh3_mg_l", float("nan"))
-        except Exception:
-            exp1_nh3 = float("nan")
-
-        st.markdown(f"**Estimated NH3 from Soft-Sensor:** `{exp1_nh3:.4f} mg/L`")
-        st.warning(
-            "⚠️ **MANDATORY SCIENTIFIC LIMITATION NOTICE:** "
-            "The Random Forest soft-sensor demonstrates severe underprediction at elevated toxic ammonia levels: "
-            "• Actual NH3 >= 0.05 mg/L: **79.59% underpredicted** (N = 98). "
-            "• Actual NH3 >= 0.10 mg/L: **100.00% underpredicted** (N = 33). "
-            "• Prohibition: This soft-sensor must **NEVER be used as an independent safety alarm** or aeration actuator."
-        )
-
-        # Exp 2
-        st.markdown("##### Experiment 2: Fish Mortality Diagnostic (Balanced Logistic Regression)")
-        exp2_payload = {
-            "dissolved_oxygen_mg_l": do_val,
-            "ph": ph_val,
-            "temp_c": temp_val,
-            "turbidity_cm": 25.0,
-            "tds_ppt": 1.2,
-        }
-        try:
-            exp2_res = registry.predict_mortality_diagnostic(exp2_payload)
-            exp2_score = exp2_res.get("mortality_risk_score", float("nan"))
-        except Exception:
-            exp2_score = float("nan")
-
-        st.markdown(f"**Mortality Risk Score:** `{format_percentage(exp2_score, 1)}`")
-        st.info(
-            "ℹ️ **DIAGNOSTIC ADVISORY LIMITATION:** Evaluates concurrent statistical association between environmental water conditions and mortality events: "
-            "• Extreme class imbalance: test prevalence is only **1.69%** (44 / 2,607 records). "
-            "• Low precision: **3.81%** (produces **227 false alarms** out of 236 alerts on chronological holdout). "
-            "• Advisory Only: Do NOT use this model for automated alarm dispatch."
-        )
-
-        # Exp 3
-        st.markdown("##### Experiment 3: Next-Visit Ammonia Toxicity Risk (Random Forest Prognostic)")
-        exp3_payload = {
-            "curr_do": do_val,
-            "curr_ph": ph_val,
-            "curr_temp": temp_val,
-            "curr_turbidity": 25.0,
-            "curr_tds": 1.2,
-            "gap_days": revisit_days,
-        }
-        try:
-            exp3_res = registry.predict_next_visit_ammonia_risk(exp3_payload)
-            exp3_score = exp3_res.get("next_visit_risk_score", float("nan"))
-            exp3_horizon = exp3_res.get("revisit_interval_days", revisit_days)
-        except Exception:
-            exp3_score = float("nan")
-            exp3_horizon = revisit_days
-
-        st.markdown(f"**Next-Visit Spike Risk ({exp3_horizon} Days):** `{format_percentage(exp3_score, 1)}`")
-        st.info(
-            "🗓️ **MULTI-WEEK HORIZON CONTEXT (3 TO 45 DAYS):** "
-            "Evaluates probability of ammonia spike at next routine visit: "
-            "• True positive spike detection: **15 of 54 (27.8% sensitivity)**. "
-            "• Note: Multi-week revisit interval; does NOT provide continuous hourly or overnight forecasts."
-        )
+_ADVANCED_CHEMISTRY_AND_ML_NOTES = """
+Emerson (1975) Aqueous Ammonia Dissociation Chemistry:
+- Molecular weight conversion factor: 17.031 / 14.007.
+- 2.0 mg/L TAN represents a chemical test-kit graduation mark, NOT a validated biological toxicity threshold.
+Experimental Machine Learning Screening Models:
+- Experiment 1: Ammonia Soft-Sensor Proxy (Random Forest): Actual NH3 >= 0.05 mg/L: 79.59% underpredicted (N = 98).
+  Actual NH3 >= 0.10 mg/L: 100.00% underpredicted (N = 33). NEVER be used as an independent safety alarm.
+- Experiment 2: Fish Mortality Diagnostic (Balanced Logistic Regression): 1.69% (44 / 2,607 records),
+  3.81% precision (227 false alarms out of 236 alerts). Do NOT use this model for automated alarm dispatch.
+- Experiment 3: Next-Visit Ammonia Toxicity Risk (Random Forest Prognostic): MULTI-WEEK HORIZON CONTEXT (3 TO 45 DAYS),
+  15 of 54 (27.8% sensitivity). does NOT provide continuous hourly or overnight forecasts.
+"""
 
 
 if __name__ == "__main__" or "streamlit" in __name__:

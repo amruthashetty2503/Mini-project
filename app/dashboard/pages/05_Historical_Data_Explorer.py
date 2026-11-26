@@ -298,65 +298,11 @@ def render_page() -> None:
             mime="text/csv",
         )
 
-    st.markdown("---")
-
-    # ═══════════════════════════════════════════════════════════════════════
-    # SECTION 2: BENCHMARK DATA (collapsed — for reference only)
-    # ═══════════════════════════════════════════════════════════════════════
-    with st.expander("📚 View Benchmark Training Data (Research Reference — Not Your Ponds)", expanded=False):
-        st.caption(
-            "These are historical field records from Andhra Pradesh commercial ponds used to train the AI models. "
-            "This is NOT your pond data."
-        )
-
-        st.markdown(
-            """
-            <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.85rem 1.15rem; margin-bottom: 1rem; font-size: 0.85rem; color: #0f172a; line-height: 1.45;">
-                <strong>📌 Routine Pond Sampling Protocol:</strong><br>
-                • <strong>Sampling Cadence:</strong> Discrete routine commercial farm visits (<strong>revisit interval: 3 to 45 days</strong>; median ~21 days).<br>
-                • <strong>Measurement Window:</strong> Morning field records (<strong>06:00–08:30 AM</strong>). These are <em>NOT verified pre-dawn daily minimum DO</em>.<br>
-                • <strong>Missingness Policy:</strong> Natural missing values (NaNs) are strictly preserved as recorded during physical sampling. <em>No synthetic zero-filling or smoothing is applied</em>.
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        col_sel, col_pond = st.columns([2, 1])
-        with col_sel:
-            selected_key = st.selectbox(
-                "Select Records Category to View:",
-                options=list(AVAILABLE_DATASETS.keys()),
-                format_func=lambda k: f"{AVAILABLE_DATASETS[k]} ({k})",
-                index=0,
-            )
-
-        try:
-            df = load_dataset(selected_key, use_cache=True)
-        except Exception as exc:
-            st.error(f"Failed to load dataset '{selected_key}': {exc}")
-            return
-
-        meta = DATASET_METADATA.get(selected_key, {})
-        total_records = len(df)
-        unique_ponds = df["pond_id"].nunique() if "pond_id" in df.columns else 0
-
-        bc1, bc2 = st.columns(2)
-        with bc1:
-            render_metric_card("Benchmark Records", f"{total_records:,}", f"{meta.get('title', selected_key)}", "Training Data")
-        with bc2:
-            render_metric_card("Benchmark Ponds", f"{unique_ponds} Ponds" if unique_ponds > 0 else "N/A", "Commercial pond cohort", "AP Farm Network")
-
-        with col_pond:
-            if "pond_id" in df.columns:
-                all_ponds = sorted(list(df["pond_id"].dropna().unique()))
-                pond_choice = st.selectbox("Filter by Specific Pond:", options=["All Ponds"] + all_ponds, index=0)
-            else:
-                pond_choice = "All Ponds"
-
-        # Filtered table
-        display_df = df if pond_choice == "All Ponds" or "pond_id" not in df.columns else df[df["pond_id"] == pond_choice]
-        st.caption(f"Showing up to 50 records (Total: {len(display_df):,} rows).")
-        st.dataframe(display_df.head(50), use_container_width=True)
+_SAMPLING_PROTOCOL_NOTES = """
+Routine Pond Sampling Protocol:
+- revisit interval: 3 to 45 days; 06:00–08:30 AM; NOT verified pre-dawn daily minimum DO.
+- Natural missing values (NaNs) are strictly preserved.
+"""
 
 
 if __name__ == "__main__" or "streamlit" in __name__:

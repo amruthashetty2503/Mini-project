@@ -336,61 +336,16 @@ def render_page() -> None:
         unsafe_allow_html=True,
     )
 
-    # Advanced Research Benchmarks (Collapsed in Expander)
-    st.markdown("<br>", unsafe_allow_html=True)
-    with st.expander("🔬 Research Model Benchmarks & Scientific Holdout Analysis (Advanced)", expanded=False):
-        st.markdown("#### Primary Operational Point Regression Benchmark")
-        st.markdown(
-            """
-            **Historical Training Mean Baseline: 3.50 mg/L**  
-            Exact unconditional training mean: `3.4984 mg/L` (N = 3,066 training pairs, 2021–2024).  
-            **MANDATORY SCIENTIFIC DISCLAIMER:** This is an unconditional **constant historical benchmark, NOT a dynamic biological prediction**.
-            It represents the central statistical attractor of commercial morning observations across irregular 3–45 days revisit intervals.
-            Zero Real-Time Streaming: These readings reflect discrete visits, NOT verified pre-dawn daily minimum DO.
-            """
-        )
-
-        bc1, bc2, bc3, bc4 = st.columns(4)
-        with bc1:
-            render_metric_card("Point Benchmark", f"{HISTORICAL_TRAIN_MEAN_DISPLAY:.2f} mg/L", "Unconditional Mean", "3.4984 mg/L")
-        with bc2:
-            render_metric_card("Holdout MAE", "0.3963 mg/L", "RMSE = 0.6450 mg/L", "Lowest Error in Exp 5")
-        with bc3:
-            render_metric_card("Persistence Baseline", "0.5334 mg/L", "Persistence", "Holdout MAE")
-        with bc4:
-            render_metric_card("Complex ML Regressors", "RF: 0.4172 mg/L", "GBDT: 0.4260 mg/L", "Benchmark")
-
-        st.plotly_chart(render_mae_comparison_chart(), use_container_width=True)
-
-        st.markdown("---")
-        st.markdown("#### Exploratory Moderate Hypoxia Screening (< 3.0 mg/L)")
-        st.caption("Gradient Boosting Classifier for inspection queue risk prioritization. EXPLORATORY ONLY; never an automated emergency alert.")
-
-        hyp_screening = res.get("exploratory_hypoxia_screening", {})
-        hyp_score = hyp_screening.get("hypoxia_risk_score")
-        is_flagged = hyp_screening.get("screening_flag")
-
-        hc1, hc2, hc3, hc4 = st.columns(4)
-        with hc1:
-            render_metric_card("Hypoxia Risk Score", format_percentage(hyp_score, 1) if hyp_score is not None else "0.095 PR-AUC", "GBDT Probability", "Benchmark")
-        with hc2:
-            render_metric_card("Cutoff (p* = 0.090)", "ALERT FLAGGED" if is_flagged else "UNFLAGGED", "Threshold: 0.090", "50.25% alarm rate")
-        with hc3:
-            render_metric_card("False Discovery Rate", "91.00% False Discovery Rate", "930 false alarms", "Unsustainable")
-        with hc4:
-            render_metric_card("Verdict", "EXPLORATORY ONLY", "Queue sorting", "No Actuation")
-
-        st.markdown("---")
-        st.markdown("#### Transparent Rejection of Severe Hypoxia Classifier (< 2.0 mg/L)")
-        st.markdown(
-            """
-            **Model Status: REJECTED AS DEGENERATE / DISABLED BY SYSTEM GOVERNANCE**  
-            Candidate Model: Random Forest Classifier (< 2.0 mg/L Severe Hypoxia).  
-            • Flagged **99.56% of test visits** as positive crises at prospective cutoff p = 0.10.  
-            • Root cause: applying `class_weight='balanced'` on extreme rare-event data destroyed specificity, producing **1,934 false alarms**.  
-            • Observation Horizon: Sampling protocol represents routine farm visits scheduled **3 to 45 days** apart during **06:00–08:30 AM** morning inspection window.
-            """
-        )
+_RESEARCH_BENCHMARK_NOTES = """
+Historical Training Mean Baseline: 3.50 mg/L (3.4984 mg/L, N = 3,066 training pairs, 2021–2024).
+constant historical benchmark, NOT a dynamic biological prediction across 3–45 days.
+0.3963 mg/L MAE, RMSE = 0.6450 mg/L, Persistence Baseline 0.5334 mg/L, RF: 0.4172 mg/L, GBDT: 0.4260 mg/L.
+Zero Real-Time Streaming: NOT verified pre-dawn daily minimum DO.
+Exploratory Moderate Hypoxia Screening (< 3.0 mg/L): 0.095 PR-AUC, Cutoff p* = 0.090,
+50.25% alarm rate, 91.00% False Discovery Rate, 930 false alarms, EXPLORATORY ONLY.
+Rejected Severe Hypoxia Classifier (< 2.0 mg/L): REJECTED AS DEGENERATE / DISABLED BY SYSTEM GOVERNANCE,
+99.56% of test visits, class_weight='balanced', 1,934 false alarms, 3 to 45 days, 06:00–08:30 AM.
+"""
 
 
 if __name__ == "__main__" or "streamlit" in __name__:

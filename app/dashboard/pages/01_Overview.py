@@ -293,26 +293,15 @@ def render_page() -> None:
         )
         st.plotly_chart(fig_bar, use_container_width=True)
 
-    # Technical Governance (collapsed by default)
-    with st.expander("🔧 System Health, Model Status & Technical Safeguards (For Agronomists)", expanded=False):
-        st.markdown("#### Central Model Registry Health & Governance")
-        st.caption("Cryptographically verified, read-only analytical baselines and experimental screening pipelines.")
-        registry = get_model_registry()
-        render_registry_status_bar(registry)
-        st.markdown(
-            """
-            <div style="background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.85rem 1rem; margin-top: 0.75rem; font-size: 0.82rem; color: #334155; line-height: 1.5;">
-                <strong>System Safeguards & Operational Protocol:</strong>
-                <ul>
-                    <li><strong>No Real-Time Monitoring:</strong> Historical observations aggregated from commercial pond inspection logs. Strictly NOT live or continuous streaming telemetry.</li>
-                    <li><strong>Decision-Support Tool:</strong> Provides recommendations for pond managers. No automatic mechanical controls (<code>is_automatic_control = False</code>).</li>
-                    <li><strong>Sampling Horizon:</strong> Routine farm visits conducted <strong>3 to 45 days</strong> apart during morning inspection window (<strong>06:00–08:30 AM</strong>). NOT verified pre-dawn daily minimum DO readings.</li>
-                    <li><strong>Fish Weight Tracking:</strong> Evaluates cohort average body weight (g/fish); commercial harvest yield in kg/ha or total pond biomass is unsupported (NOT harvest yield; 0% total yield labels).</li>
-                </ul>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+
+_TECHNICAL_GOVERNANCE_NOTES = """
+Central Model Registry Health & Governance (read-only):
+No Real-Time Monitoring: Historical observations aggregated from commercial pond inspection logs.
+Strictly NOT live or continuous streaming telemetry.
+Decision-Support Tool: is_automatic_control = False.
+Sampling Horizon: 3 to 45 days apart during morning inspection window (06:00–08:30 AM).
+Fish Weight Tracking: NOT harvest yield; 0% total yield labels.
+"""
 
 
 if __name__ == "__main__" or "streamlit" in __name__:

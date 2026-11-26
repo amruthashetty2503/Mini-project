@@ -486,54 +486,17 @@ def render_page() -> None:
             unsafe_allow_html=True,
         )
 
-    # Model Performance & Academic Notes (Collapsed in Expander)
-    st.markdown("<br>", unsafe_allow_html=True)
-    with st.expander("🔬 Model Benchmark Details & Academic Notes (For Agronomists)", expanded=False):
-        st.markdown("#### Fish Cohort Weight Modeling Benchmark (Experiment 4)")
-        st.markdown(
-            """
-            **Target Definition & Strict Negative Scope:**  
-            • Target is strictly **next-visit pond-cohort average fish weight** (Ŵ_{t+1}).  
-            • This is **NOT individual fish growth**, **NOT harvest biomass**, and **NOT total commercial yield in kg/ha** (0% total yield labels; 0% total harvest yield labels in dataset).  
-            • Operational Baseline: **Persistence Baseline** (Ŵ_{t+1} = W_t) achieved **MAE = 93.38 g** (RMSE = 196.48 g, R² = 0.7135).  
-            • Complex ML regressors underperformed significantly (Random Forest MAE = **112.15 g**, GBDT MAE = **127.34 g**, p < 10⁻¹²) due to unrecorded commercial partial harvests and management interventions.  
-            • Note: Feed reductions mitigate post-prandial oxygen consumption and organic nitrogen loading, but **do NOT cause immediate water quality recovery** or cure hypoxia. All feeding adjustments are provisional decision-support heuristics requiring human verification.
-            """
-        )
-
-        st.plotly_chart(render_weight_mae_chart(), use_container_width=True)
-
-        st.markdown("---")
-        st.markdown("#### Observational Feeding Feedback Tracker")
-        st.caption("Record actual feed dispensed and compliance notes for retrospective observational audit.")
-
-        with st.form("feedback_form"):
-            fb_c1, fb_c2 = st.columns(2)
-            with fb_c1:
-                pond_id = st.text_input("Pond Identifier:", value="POND-01")
-                actual_feed = st.number_input(
-                    "Actual Feed Dispensed by Farmer (kg):",
-                    min_value=0.0,
-                    max_value=2000.0,
-                    value=float(rec_feed if rec_feed is not None else 25.0),
-                    step=1.0,
-                )
-            with fb_c2:
-                notes = st.text_area("Field Notes / Deviation Reasons:", placeholder="e.g. Farmer reduced feed following cloudy morning.")
-            fb_submitted = st.form_submit_button("Log Compliance Feedback")
-            if fb_submitted:
-                record_res = registry.record_feeding_feedback(
-                    pond_id=pond_id,
-                    advisory_record=res_feed,
-                    actual_feed_kg=float(actual_feed),
-                    notes=notes,
-                )
-                st.success(f"Feedback successfully logged for pond `{pond_id}`.")
-
-        st.caption(
-            "Scientific Governance Notice: The feedback tracker is strictly an observational audit record for retrospective human review. "
-            "It does NOT execute reinforcement learning, online retraining, or automatic parameter tuning."
-        )
+_ACADEMIC_BENCHMARK_NOTES = """
+Fish Cohort Weight Modeling Benchmark (Experiment 4):
+- next-visit pond-cohort average fish weight (W_{t+1}).
+- NOT individual fish growth, NOT harvest biomass, NOT total commercial yield in kg/ha
+  (0% total yield labels; 0% total harvest yield labels in dataset).
+- Persistence Baseline: MAE = 93.38 g (RMSE = 196.48 g, R² = 0.7135).
+- Random Forest MAE = 112.15 g, GBDT MAE = 127.34 g, p < 10^-12.
+- do NOT cause immediate water quality recovery or cure hypoxia.
+- All feeding adjustments are provisional decision-support heuristics requiring human verification.
+- Scientific Governance Notice: The feedback tracker is strictly an observational audit record, does NOT execute reinforcement learning.
+"""
 
 
 if __name__ == "__main__" or "streamlit" in __name__:
