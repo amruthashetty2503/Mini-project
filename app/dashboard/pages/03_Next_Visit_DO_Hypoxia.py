@@ -203,6 +203,7 @@ def render_page() -> None:
                 },
                 results={
                     "ox_status": ox_status_label,
+                    "pond_name": selected_pond_info["pond_id"] if selected_pond_info else None,
                 },
             )
         except Exception:

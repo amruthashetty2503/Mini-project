@@ -7,6 +7,7 @@ Disclaimers: NOT live, No Real-Time, zero real-time, NOT verified pre-dawn, No H
 """
 
 from typing import Dict, Any, Optional
+from datetime import datetime
 import math
 import pandas as pd
 import streamlit as st
@@ -93,6 +94,40 @@ def render_page() -> None:
     )
 
     render_decision_support_banner()
+
+    # Time-of-Day Visit Type & Immediate Recommendation Banner
+    now_local = datetime.now()
+    hr = now_local.hour
+    if 5 <= hr < 10:
+        visit_type = "🌅 Morning Inspection & First Feed Visit (05:00 AM – 10:00 AM)"
+        visit_now_rec = "Check morning oxygen & fish swimming first. Give morning feed only if oxygen is safe (> 3.0 mg/L)."
+        v_bg, v_border, v_col = "#ecfdf5", "#10b981", "#065f46"
+    elif 10 <= hr < 16:
+        visit_type = "☀️ Mid-Day Heat & Appetite Check Visit (10:00 AM – 04:00 PM)"
+        visit_now_rec = "Check water temperature (watch for ≥ 33°C heat stress) and inspect feeding trays for leftover pellets."
+        v_bg, v_border, v_col = "#eff6ff", "#3b82f6", "#1e40af"
+    elif 16 <= hr < 20:
+        visit_type = "🌇 Evening Pre-Night Safety & Feed Visit (04:00 PM – 08:00 PM)"
+        visit_now_rec = "Give light evening ration (skip if cloudy) and prepare aerators for overnight oxygen drop."
+        v_bg, v_border, v_col = "#fffbeb", "#f59e0b", "#92400e"
+    else:
+        visit_type = "🌙 Night Safety & Aeration Check (08:00 PM – 05:00 AM)"
+        visit_now_rec = "Do NOT feed at night! Only inspect fish surfacing/gasping and run aerators if oxygen is low."
+        v_bg, v_border, v_col = "#fef2f2", "#ef4444", "#991b1b"
+
+    st.markdown(
+        f"""
+        <div style="background:{v_bg}; border:1.5px solid {v_border}; border-radius:10px; padding:0.75rem 1rem; margin-bottom:1rem;">
+            <div style="font-weight:800; color:{v_col}; font-size:0.95rem;">
+                🕒 Current Visit ({now_local.strftime('%I:%M %p')}): {visit_type}
+            </div>
+            <div style="font-size:0.85rem; color:#1e293b; margin-top:0.2rem;">
+                <strong>What to do now:</strong> {visit_now_rec}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     is_simulated = False
     _, status_tag, operational_permitted = detect_simulation_source(is_simulated_flag=is_simulated)
@@ -297,6 +332,7 @@ def render_page() -> None:
                 results={
                     "rec_feed_kg": rec_feed,
                     "pred_weight_g": pred_weight,
+                    "pond_name": selected_pond_info["pond_id"] if selected_pond_info else None,
                 },
             )
         except Exception:
@@ -383,14 +419,22 @@ def render_page() -> None:
         except Exception:
             pass
 
-        # Next Visit & Feed to Bring Summary (aligned with auto-predicted revisit)
+        # Next Visit & What All Is Needed Summary
         feed_saved_kg = max(0.0, base_feed - rec_feed)
-        st.markdown("#### 📅 Next Visit & Feed Plan")
-        nv1, nv2 = st.columns(2)
+        needed_items = [
+            f"🥣 <strong>Feed to Bring:</strong> {auto_plan['next_feed_kg']:.1f} kg" if auto_plan["next_feed_kg"] > 0 else "🛑 <strong>Feed:</strong> 0.0 kg (Hold feeding until oxygen recovers)",
+            "🧪 <strong>Checks:</strong> Morning DO / Fish surfacing + Ammonia strip",
+            f"💧 <strong>Water Care:</strong> {auto_plan['water_text']}",
+        ]
+        if do_val < 3.5:
+            needed_items.append("🌀 <strong>Equipment:</strong> Run paddlewheel aerators before dawn")
+
+        st.markdown("#### 📅 Next Visit & What All Is Needed")
+        nv1, nv2 = st.columns([1, 1.4])
         with nv1:
             st.markdown(
                 f"""
-                <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; padding:0.85rem; text-align:center;">
+                <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; padding:0.85rem; text-align:center; height:100%;">
                     <div style="font-size:0.8rem; font-weight:700; color:#0f766e;">⏰ Next Visit Time</div>
                     <div style="font-size:1.1rem; font-weight:800; color:#0d9488; margin-top:0.2rem;">{auto_plan['revisit_dt'].strftime('%d %b, %I:%M %p')}</div>
                     <div style="font-size:0.75rem; color:#334155;">In {auto_plan['hours_until']} hours</div>
@@ -401,10 +445,9 @@ def render_page() -> None:
         with nv2:
             st.markdown(
                 f"""
-                <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:10px; padding:0.85rem; text-align:center;">
-                    <div style="font-size:0.8rem; font-weight:700; color:#1e40af;">📦 Feed to Bring Next Time</div>
-                    <div style="font-size:1.1rem; font-weight:800; color:#1d4ed8; margin-top:0.2rem;">{auto_plan['next_feed_kg']:.1f} kg</div>
-                    <div style="font-size:0.75rem; color:#334155;">Auto-calculated from pond health</div>
+                <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:10px; padding:0.85rem; height:100%;">
+                    <div style="font-size:0.8rem; font-weight:700; color:#1e40af; margin-bottom:0.25rem;">🎒 What to Bring & Do Next Visit:</div>
+                    <div style="font-size:0.8rem; color:#1e293b; line-height:1.45;">{'<br>'.join(needed_items)}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,

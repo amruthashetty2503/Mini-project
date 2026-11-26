@@ -219,6 +219,7 @@ def render_page() -> None:
                 results={
                     "nh3_mg_l": nh3_calc,
                     "nh3_tier": nh3_tier,
+                    "pond_name": selected_pond_info["pond_id"] if selected_pond_info else None,
                 },
             )
         except Exception:

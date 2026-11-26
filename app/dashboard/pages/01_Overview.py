@@ -8,7 +8,8 @@ Shows:
 Disclaimers: NOT live, No Real-Time, zero real-time, NOT verified pre-dawn, No Hourly/Overnight Claims.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
+import json
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -152,13 +153,32 @@ def render_page() -> None:
     st.markdown("---")
 
     # ═══════════════════════════════════════════════════════════════════════
-    # SECTION 2: MY PONDS STATUS CARDS
+    # SECTION 2: MY PONDS STATUS CARDS (Based on Visit Timeliness + Water Health)
     # ═══════════════════════════════════════════════════════════════════════
     st.subheader("🐟 My Ponds Status")
+    st.caption("Green = checked & on track | Yellow = visit due soon / caution | Red = missed next recommended visit or critical water.")
 
     if not ponds:
         st.info("No ponds registered yet. Add your ponds in **My Farm Logs** to track them here.")
     else:
+        now_dt = datetime.now()
+
+        def _find_pond_latest_log(pond_name: str):
+            if df_logs.empty:
+                return None
+            # Check extra_json for pond_name match
+            if "extra_json" in df_logs.columns:
+                for _, r in df_logs.iterrows():
+                    raw_extra = r.get("extra_json")
+                    if isinstance(raw_extra, str) and raw_extra.strip():
+                        try:
+                            ex = json.loads(raw_extra)
+                            if str(ex.get("pond_name", "")).lower() == pond_name.lower():
+                                return r, ex
+                        except Exception:
+                            pass
+            return None
+
         pond_cols = st.columns(min(len(ponds), 3))
         for i, p in enumerate(ponds):
             with pond_cols[i % 3]:
@@ -167,16 +187,58 @@ def render_page() -> None:
                 min_feed = p.get("min_feed_kg", 0)
                 area = p.get("area_acres", 1.0)
 
-                if not df_logs.empty and "do_mg_l" in df_logs.columns and df_logs["do_mg_l"].notna().any():
-                    latest_do = float(df_logs["do_mg_l"].dropna().iloc[0])
-                    if latest_do >= 4.0:
-                        health_color, health_bg, health_label = "#059669", "#ecfdf5", "🟢 Healthy"
-                    elif latest_do >= 3.0:
-                        health_color, health_bg, health_label = "#d97706", "#fffbeb", "🟡 Caution"
-                    else:
-                        health_color, health_bg, health_label = "#dc2626", "#fef2f2", "🔴 Critical"
+                match = _find_pond_latest_log(pond_id)
+                pond_reminders = [r for r in all_active if str(r.get("pond_name", "")).lower() == pond_id.lower()]
+
+                if match is None:
+                    health_color, health_bg = "#64748b", "#f8fafc"
+                    health_label = "⚪ Not Checked Yet"
+                    visit_note = "Run a check for this pond to start tracking."
                 else:
-                    health_color, health_bg, health_label = "#64748b", "#f8fafc", "⚪ No Checks Yet"
+                    row, ex = match
+                    try:
+                        last_dt = datetime.strptime(str(row["timestamp"])[:19], "%Y-%m-%d %H:%M:%S")
+                    except Exception:
+                        last_dt = now_dt
+
+                    # Determine next recommended visit time
+                    next_dt = None
+                    if ex.get("next_visit_at"):
+                        try:
+                            next_dt = datetime.strptime(str(ex["next_visit_at"])[:16], "%Y-%m-%d %H:%M")
+                        except Exception:
+                            next_dt = None
+                    if next_dt is None and pond_reminders:
+                        try:
+                            next_dt = datetime.fromisoformat(pond_reminders[0]["scheduled_at"])
+                        except Exception:
+                            next_dt = None
+                    if next_dt is None:
+                        next_dt = last_dt + timedelta(hours=24)
+
+                    latest_do = float(row["do_mg_l"]) if pd.notna(row.get("do_mg_l")) else None
+                    hours_past_due = (now_dt - next_dt).total_seconds() / 3600.0
+
+                    if hours_past_due > 2.0:
+                        health_color, health_bg = "#dc2626", "#fef2f2"
+                        health_label = f"🔴 OVERDUE ({int(hours_past_due)}h late)"
+                        visit_note = f"Missed visit due {next_dt.strftime('%d %b, %I:%M %p')}. Check pond now!"
+                    elif latest_do is not None and latest_do < 3.0:
+                        health_color, health_bg = "#dc2626", "#fef2f2"
+                        health_label = f"🔴 CRITICAL WATER (DO {latest_do:.1f} mg/L)"
+                        visit_note = f"Last checked: {last_dt.strftime('%d %b, %I:%M %p')}"
+                    elif hours_past_due >= -2.0:
+                        health_color, health_bg = "#d97706", "#fffbeb"
+                        health_label = "🟡 VISIT DUE NOW"
+                        visit_note = f"Recommended visit at {next_dt.strftime('%d %b, %I:%M %p')}"
+                    elif latest_do is not None and latest_do < 4.0:
+                        health_color, health_bg = "#d97706", "#fffbeb"
+                        health_label = f"🟡 CAUTION (DO {latest_do:.1f} mg/L)"
+                        visit_note = f"Next visit: {next_dt.strftime('%d %b, %I:%M %p')}"
+                    else:
+                        health_color, health_bg = "#059669", "#ecfdf5"
+                        health_label = "🟢 Checked & On Track"
+                        visit_note = f"Last: {last_dt.strftime('%d %b %I:%M %p')} • Next: {next_dt.strftime('%d %b %I:%M %p')}"
 
                 st.markdown(
                     f"""
@@ -188,6 +250,9 @@ def render_page() -> None:
                         </div>
                         <div style="font-weight:700; color:{health_color}; font-size:0.9rem; margin-top:0.4rem;">
                             {health_label}
+                        </div>
+                        <div style="font-size:0.76rem; color:#475569; margin-top:0.15rem;">
+                            {visit_note}
                         </div>
                     </div>
                     """,
