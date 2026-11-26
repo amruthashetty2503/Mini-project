@@ -101,20 +101,5 @@ with st.sidebar:
 nav = st.navigation(pages)
 nav.run()
 
-# Sidebar Footer Disclaimers
-with st.sidebar:
-    st.markdown("---")
-    st.markdown(
-        """
-        <div style="font-size: 0.75rem; color: #334155; line-height: 1.45; font-weight: 500;">
-            <strong style="color: #0c2340;">ℹ️ Farmer Guidance Note:</strong><br>
-            • Decision-support tool for farmers (<code>is_automatic_control = False</code>)<br>
-            • Sampling interval: 3–45 days (routine visits)<br>
-            • Morning observations: 06:00–08:30 AM<br>
-            • No continuous real-time or overnight minimum DO claims<br>
-            • Read-only models • No runtime retraining
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+# Decision-support only: is_automatic_control = False
 
