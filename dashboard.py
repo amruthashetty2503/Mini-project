@@ -32,8 +32,8 @@ pages = {
     "🚜 Daily Farm Tools": [
         st.Page(
             "app/dashboard/pages/01_Overview.py",
-            title="Pond Health Overview",
-            icon="🏠",
+            title="Dashboard",
+            icon="📊",
             default=True,
         ),
         st.Page(

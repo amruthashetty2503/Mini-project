@@ -51,23 +51,28 @@ def save_reminders(device_id: str, reminders: List[Dict[str, Any]]) -> None:
 def auto_cleanup_expired(device_id: str, now: Optional[datetime] = None) -> int:
     """Auto-delete reminders whose scheduled time has passed (done/cancelled/expired).
 
+    - Any dismissed reminder is deleted.
+    - Any reminder already notified and past its scheduled time (by > 2 mins) is deleted.
+    - Any reminder more than 15 minutes past its scheduled time is deleted automatically.
+
     Returns the number of reminders removed.
     """
     now = now or datetime.now()
     items = load_reminders(device_id)
     original_count = len(items)
-    # Keep only reminders whose scheduled_at is in the future AND are not dismissed
     kept: List[Dict[str, Any]] = []
     for item in items:
         if item.get("dismissed"):
-            continue  # dismissed → delete
+            continue
         try:
             sched = datetime.fromisoformat(item["scheduled_at"])
         except Exception:
             continue
-        # Keep if scheduled time hasn't passed yet, or it just became due (within 2 hrs grace)
-        if sched > now - timedelta(hours=2):
-            kept.append(item)
+        if item.get("notified") and sched <= now - timedelta(minutes=2):
+            continue
+        if sched <= now - timedelta(minutes=15):
+            continue
+        kept.append(item)
     removed = original_count - len(kept)
     if removed > 0:
         save_reminders(device_id, kept)
