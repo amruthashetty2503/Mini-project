@@ -2,9 +2,11 @@
 
 Stores scheduled reminders locally per device ID in `local_farm_logs/reminders_<device_id>.json`.
 Generates:
-  1. 1 day before pond revisit alert
-  2. 30 minutes before pond revisit alert
+  1. Confirmation notification when schedule is created
+  2. Notification at the actual scheduled visit time
   3. Water change schedule alert (urgent or routine based on water quality)
+
+Auto-cleanup: past/dismissed reminders are automatically deleted on every load.
 
 Supports in-app alerts, Windows desktop toast notifications, WhatsApp quick-send links,
 and downloadable .ics calendar alerts.
@@ -44,6 +46,32 @@ def save_reminders(device_id: str, reminders: List[Dict[str, Any]]) -> None:
     """Persist reminders list to device JSON file."""
     path = _reminders_path(device_id)
     path.write_text(json.dumps(reminders, indent=2), encoding="utf-8")
+
+
+def auto_cleanup_expired(device_id: str, now: Optional[datetime] = None) -> int:
+    """Auto-delete reminders whose scheduled time has passed (done/cancelled/expired).
+
+    Returns the number of reminders removed.
+    """
+    now = now or datetime.now()
+    items = load_reminders(device_id)
+    original_count = len(items)
+    # Keep only reminders whose scheduled_at is in the future AND are not dismissed
+    kept: List[Dict[str, Any]] = []
+    for item in items:
+        if item.get("dismissed"):
+            continue  # dismissed → delete
+        try:
+            sched = datetime.fromisoformat(item["scheduled_at"])
+        except Exception:
+            continue
+        # Keep if scheduled time hasn't passed yet, or it just became due (within 2 hrs grace)
+        if sched > now - timedelta(hours=2):
+            kept.append(item)
+    removed = original_count - len(kept)
+    if removed > 0:
+        save_reminders(device_id, kept)
+    return removed
 
 
 def compute_water_change_recommendation(
@@ -97,12 +125,17 @@ def schedule_revisit_and_water_reminders(
     ph: Optional[float] = None,
     phone: str = "",
 ) -> List[Dict[str, Any]]:
-    """Create and save 3 reminders (1 day before, 30 mins before, and water change)."""
+    """Create and save 2 reminders (visit-time reminder + water change).
+
+    Notifications are sent:
+      1. Immediately when the schedule is created (confirmation)
+      2. At the actual scheduled visit time (triggered by background notifier or dashboard)
+    """
     now = datetime.now()
+    # Auto-cleanup old expired reminders first
+    auto_cleanup_expired(device_id, now=now)
     existing = load_reminders(device_id)
 
-    one_day_before_dt = revisit_dt - timedelta(days=1)
-    thirty_min_before_dt = revisit_dt - timedelta(minutes=30)
     water_info = compute_water_change_recommendation(
         nh3_mg_l=nh3_mg_l, do_mg_l=do_mg_l, ph=ph, revisit_dt=revisit_dt, now=now
     )
@@ -110,25 +143,12 @@ def schedule_revisit_and_water_reminders(
     new_items = [
         {
             "id": str(uuid.uuid4())[:8],
-            "kind": "1_DAY_BEFORE",
-            "title": f"📅 Tomorrow: Revisit {pond_name}",
-            "message": f"Reminder: Your scheduled pond revisit for {pond_name} is tomorrow at {revisit_dt.strftime('%I:%M %p')}. Prepare test kit & check morning DO.",
+            "kind": "VISIT_TIME",
+            "title": f"🐟 Revisit Time: {pond_name}",
+            "message": f"It's time to visit {pond_name}! Check fish behavior, water color, and feed the fish. Scheduled at {revisit_dt.strftime('%I:%M %p')}.",
             "pond_name": pond_name,
             "revisit_at": revisit_dt.isoformat(),
-            "scheduled_at": one_day_before_dt.isoformat(),
-            "created_at": now.isoformat(),
-            "phone": phone.strip(),
-            "notified": False,
-            "dismissed": False,
-        },
-        {
-            "id": str(uuid.uuid4())[:8],
-            "kind": "30_MINS_BEFORE",
-            "title": f"⏰ In 30 Mins: Revisit {pond_name}",
-            "message": f"Heads up! Your revisit for {pond_name} starts in 30 minutes ({revisit_dt.strftime('%I:%M %p')}). Check fish behavior & water color.",
-            "pond_name": pond_name,
-            "revisit_at": revisit_dt.isoformat(),
-            "scheduled_at": thirty_min_before_dt.isoformat(),
+            "scheduled_at": revisit_dt.isoformat(),
             "created_at": now.isoformat(),
             "phone": phone.strip(),
             "notified": False,
@@ -157,8 +177,12 @@ def schedule_revisit_and_water_reminders(
 
 
 def get_active_reminders(device_id: str, now: Optional[datetime] = None) -> Dict[str, List[Dict[str, Any]]]:
-    """Split non-dismissed reminders into 'due' (scheduled_at <= now) and 'upcoming'."""
+    """Split non-dismissed reminders into 'due' (scheduled_at <= now) and 'upcoming'.
+
+    Also auto-cleans expired reminders (> 2 hrs past scheduled time).
+    """
     now = now or datetime.now()
+    auto_cleanup_expired(device_id, now=now)
     all_items = load_reminders(device_id)
     due: List[Dict[str, Any]] = []
     upcoming: List[Dict[str, Any]] = []

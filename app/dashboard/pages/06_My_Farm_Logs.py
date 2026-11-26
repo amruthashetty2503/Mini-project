@@ -128,7 +128,7 @@ def render_page() -> None:
             st.rerun()
 
     if not all_active:
-        st.caption("No active reminders yet. Submit a check on Water Quality, Morning Oxygen, or Daily Feeding with a revisit date to schedule 1-day-before, 30-min-before, and water change alerts.")
+        st.caption("No active reminders yet. Submit a check on Water Quality, Morning Oxygen, or Daily Feeding with a revisit date to schedule alerts. Notifications fire at creation and at the scheduled visit time.")
     else:
         for item in all_active[:6]:
             is_due = item in active["due"]

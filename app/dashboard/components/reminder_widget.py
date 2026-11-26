@@ -19,7 +19,7 @@ from app.core.reminders import (
 
 
 def render_sidebar_due_alerts() -> None:
-    """Render any due revisit / water change reminders in the sidebar and pop Windows toast."""
+    """Render any due revisit / water change reminders in the sidebar, pop Windows toast, and auto-send WhatsApp."""
     device_id = get_device_id()
     active = get_active_reminders(device_id)
     due = active["due"]
@@ -28,7 +28,7 @@ def render_sidebar_due_alerts() -> None:
     if due:
         st.markdown("### 🔔 Active Farm Alerts")
         for item in due[:3]:
-            bg = "#fef2f2" if item.get("urgency") == "CRITICAL" or item.get("kind") == "30_MINS_BEFORE" else "#fffbeb"
+            bg = "#fef2f2" if item.get("urgency") == "CRITICAL" or item.get("kind") == "VISIT_TIME" else "#fffbeb"
             border = "#ef4444" if bg == "#fef2f2" else "#f59e0b"
             st.markdown(
                 f"""
@@ -40,6 +40,7 @@ def render_sidebar_due_alerts() -> None:
                 unsafe_allow_html=True,
             )
             if not item.get("notified"):
+                # Send Windows toast at scheduled visit time
                 st.toast(f"[{item.get('pond_name', 'Pond')}] {item['title']}: {item['message']}", icon="🔔")
                 send_windows_toast(f"[{item.get('pond_name', 'Pond')}] {item['title']}", item["message"])
                 mark_reminder_notified(device_id, item["id"])
@@ -99,7 +100,7 @@ def render_revisit_scheduler_inputs(default_days: int = 14, key_prefix: str = "p
         )
 
     enable_reminders = st.checkbox(
-        "🔔 Schedule alerts (1 day before, 30 mins before & water change)",
+        "🔔 Schedule alerts (notification at creation & visit time)",
         value=True,
         key=f"{key_prefix}_enable_rem",
     )
@@ -118,7 +119,7 @@ def trigger_and_display_scheduled_reminders(
     ph: Optional[float] = None,
     key_prefix: str = "p",
 ) -> None:
-    """Save the 3 reminders and display confirmation + WhatsApp / Calendar buttons."""
+    """Save reminders, send immediate creation notification, and display confirmation."""
     if not sched_info.get("enable_reminders"):
         return
 
@@ -133,40 +134,43 @@ def trigger_and_display_scheduled_reminders(
         phone=sched_info.get("phone", ""),
     )
 
+    visit_rem = next((x for x in created if x["kind"] == "VISIT_TIME"), created[0])
     water_rem = next((x for x in created if x["kind"] == "WATER_CHANGE"), created[-1])
-    one_day_dt = datetime.fromisoformat(created[0]["scheduled_at"]).strftime("%d %b %Y, %I:%M %p")
-    thirty_min_dt = datetime.fromisoformat(created[1]["scheduled_at"]).strftime("%d %b %Y, %I:%M %p")
+    visit_dt_str = datetime.fromisoformat(visit_rem["scheduled_at"]).strftime("%d %b %Y, %I:%M %p")
 
     st.success(
-        f"🔔 **3 Reminders Scheduled for {sched_info['pond_name']}:**\n"
-        f"- 📅 **1 Day Before:** {one_day_dt}\n"
-        f"- ⏰ **30 Mins Before:** {thirty_min_dt}\n"
-        f"- 💧 **Water Change:** {water_rem.get('label', 'Scheduled')}"
+        f"🔔 **Schedule Created for {sched_info['pond_name']}:**\n"
+        f"- 🐟 **Visit Reminder:** {visit_dt_str} (notification at this time)\n"
+        f"- 💧 **Water Change:** {water_rem.get('label', 'Scheduled')}\n\n"
+        f"📲 Notifications will be sent now (confirmation) and at the scheduled visit time."
     )
 
-    # Send immediate Windows confirmation toast if urgent water change or just confirmation
-    if water_rem.get("urgency") == "CRITICAL":
-        send_windows_toast(water_rem["title"], water_rem["message"])
-    else:
-        send_windows_toast(
-            f"Pond Reminders Set ({sched_info['pond_name']})",
-            f"Alerts set for 1 day & 30 mins before {sched_info['revisit_dt'].strftime('%d %b %I:%M %p')}.",
-        )
-
-    # Action buttons: WhatsApp + Calendar (.ics)
-    wa_summary = (
-        f"🐟 Fish Farm Reminder ({sched_info['pond_name']}):\n"
-        f"• Revisit: {sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}\n"
-        f"• 1-Day Alert: {one_day_dt}\n"
-        f"• 30-Min Alert: {thirty_min_dt}\n"
-        f"• Water Change: {water_rem['message']}"
+    # ── IMMEDIATE CREATION NOTIFICATION (Toast + WhatsApp) ──
+    creation_msg = (
+        f"✅ Pond visit scheduled for {sched_info['pond_name']} on "
+        f"{sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}. "
+        f"You will be reminded at the visit time."
     )
-    wa_url = build_whatsapp_link(sched_info.get("phone", ""), wa_summary)
+    send_windows_toast(
+        f"✅ Visit Scheduled: {sched_info['pond_name']}",
+        creation_msg,
+    )
+    st.toast(f"✅ Visit scheduled for {sched_info['pond_name']} on {visit_dt_str}", icon="🔔")
+
+    # ── IMMEDIATE WHATSAPP CREATION MESSAGE ──
+    wa_creation = (
+        f"🐟 Fish Farm Schedule Confirmed!\n"
+        f"• Pond: {sched_info['pond_name']}\n"
+        f"• Visit: {sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}\n"
+        f"• Water Change: {water_rem['message']}\n"
+        f"You will get a reminder at the visit time."
+    )
+    wa_url = build_whatsapp_link(sched_info.get("phone", ""), wa_creation)
     ics_data = build_ics_calendar(created)
 
     b1, b2 = st.columns(2)
     with b1:
-        st.link_button("📲 Send Reminder to WhatsApp", wa_url, use_container_width=True)
+        st.link_button("📲 Send Confirmation to WhatsApp", wa_url, use_container_width=True)
     with b2:
         st.download_button(
             "📆 Add to Phone/PC Calendar (.ics)",
@@ -357,7 +361,7 @@ def render_schedule_revisit_box(
                 )
 
             sched_btn = st.form_submit_button(
-                "🔔 Schedule Revisit & Alerts (1 Day & 30 Mins Before)",
+                "🔔 Schedule Revisit & Get Notified",
                 use_container_width=True,
             )
 
