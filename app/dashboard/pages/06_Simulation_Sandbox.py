@@ -91,8 +91,8 @@ def render_page() -> None:
     inject_custom_css()
 
     render_page_header(
-        title="Simulated Scenarios Sandbox (Non-Operational)",
-        subtitle="Synthetic benchmark modeling and hypothetical stress-testing environment.",
+        title="What-If Pond Simulator (Practice Mode)",
+        subtitle="Test hypothetical scenarios (e.g. oxygen drops, extreme heat) in a safe, non-operational practice mode.",
         category_key="SIMULATED",
     )
 

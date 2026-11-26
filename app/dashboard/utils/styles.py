@@ -45,16 +45,26 @@ CUSTOM_CSS = """
         color: #0c2340 !important;
         font-weight: 700 !important;
         letter-spacing: -0.01em;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
     }
-    .stApp h1:not(.hero-title) {
+    .stApp h1:not(.hero-title),
+    .stApp [data-testid="stMarkdownContainer"] > h1:not(.hero-title) {
         color: #0c2340 !important;
         font-weight: 700 !important;
         letter-spacing: -0.01em;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
     }
 
-    /* General paragraphs & list items */
-    p, li, span, div {
+    /* General paragraphs, list items & spans OUTSIDE hero header */
+    .stApp p:not(.hero-subtitle),
+    .stApp li,
+    .stApp span:not(.category-badge):not(.health-pill-ready):not(.health-pill-isolated),
+    .stApp div:not(.aquaculture-header) {
         color: #1e293b;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
     }
     strong, b {
         color: #0f172a !important;
@@ -67,6 +77,8 @@ CUSTOM_CSS = """
         font-weight: 500 !important;
         font-size: 0.85rem !important;
         opacity: 1 !important;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
     }
 
     /* Code blocks and inline code */
@@ -78,6 +90,31 @@ CUSTOM_CSS = """
         padding: 0.15rem 0.35rem;
         font-weight: 600 !important;
         word-break: break-all;
+        overflow-wrap: break-word !important;
+    }
+    pre {
+        max-width: 100% !important;
+        overflow-x: auto !important;
+        white-space: pre-wrap !important;
+        word-break: break-all !important;
+    }
+
+    /* Main block container responsiveness: prevents right-side cutoff */
+    .stApp [data-testid="stMainBlockContainer"],
+    .stApp .main .block-container {
+        padding-top: 2rem !important;
+        padding-bottom: 3rem !important;
+        padding-left: 1.5rem !important;
+        padding-right: 1.5rem !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    /* Flexbox columns: min-width: 0 prevents column blow-out on standard displays */
+    div[data-testid="column"] {
+        min-width: 0 !important;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
     }
 
     /* Prevent horizontal overflow on markdown containers */
@@ -95,12 +132,34 @@ CUSTOM_CSS = """
         word-wrap: break-word !important;
     }
 
+    /* Tables: ensure responsive wrapping and prevent right overflow */
+    table, .stTable, [data-testid="stTable"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        table-layout: auto !important;
+        overflow-x: auto !important;
+    }
+    table td, table th, .stTable td, .stTable th {
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        white-space: normal !important;
+    }
+
+    /* KaTeX math formulas: keep inside container boundaries */
+    .katex-display, .katex {
+        max-width: 100% !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+    }
+
     /* =======================================================================
        2. TOP HERO HEADER & CATEGORY BADGES (HIGH CONTRAST WHITE ON NAVY)
        ======================================================================= */
     .aquaculture-header,
     div.aquaculture-header,
-    [data-testid="stMarkdownContainer"] .aquaculture-header {
+    [data-testid="stMarkdownContainer"] .aquaculture-header,
+    .stApp .aquaculture-header,
+    .stApp [data-testid="stMarkdownContainer"] .aquaculture-header {
         background: linear-gradient(135deg, #0c2340 0%, #0d5c75 100%) !important;
         color: #ffffff !important;
         padding: 1.5rem 2rem !important;
@@ -110,12 +169,32 @@ CUSTOM_CSS = """
         width: 100% !important;
         max-width: 100% !important;
         box-sizing: border-box !important;
-        overflow: hidden !important;
+        overflow: visible !important;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
     }
+
+    /* Forcibly ensure all heading text and inner spans inside hero banner are pure white */
     .aquaculture-header h1,
     div.aquaculture-header h1,
     [data-testid="stMarkdownContainer"] .aquaculture-header h1,
-    .hero-title {
+    .stApp .aquaculture-header h1,
+    .stApp [data-testid="stMarkdownContainer"] .aquaculture-header h1,
+    .aquaculture-header h1 *,
+    .aquaculture-header h1 span,
+    .aquaculture-header h1 a,
+    .aquaculture-header .hero-title,
+    .aquaculture-header .hero-title *,
+    .aquaculture-header .hero-title span,
+    .hero-title,
+    .hero-title *,
+    .hero-title span,
+    .hero-title a,
+    .stApp .hero-title,
+    .stApp .hero-title *,
+    .stApp .hero-title span,
+    .aquaculture-header span:not(.category-badge),
+    .stApp .aquaculture-header span:not(.category-badge) {
         color: #ffffff !important;
         -webkit-text-fill-color: #ffffff !important;
         font-size: 1.85rem !important;
@@ -123,18 +202,37 @@ CUSTOM_CSS = """
         margin: 0 !important;
         letter-spacing: -0.02em !important;
         line-height: 1.25 !important;
-        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4) !important;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
+        word-break: break-word !important;
     }
+
+    /* Forcibly ensure subtitle text inside hero banner is crisp light off-white */
     .aquaculture-header p,
     div.aquaculture-header p,
     [data-testid="stMarkdownContainer"] .aquaculture-header p,
-    .hero-subtitle {
+    .stApp .aquaculture-header p,
+    .stApp [data-testid="stMarkdownContainer"] .aquaculture-header p,
+    .aquaculture-header p *,
+    .aquaculture-header p span,
+    .aquaculture-header .hero-subtitle,
+    .aquaculture-header .hero-subtitle *,
+    .aquaculture-header .hero-subtitle span,
+    .hero-subtitle,
+    .hero-subtitle *,
+    .hero-subtitle span,
+    .stApp .hero-subtitle,
+    .stApp .hero-subtitle *,
+    .stApp .hero-subtitle span {
         color: #f8fafc !important;
         -webkit-text-fill-color: #f8fafc !important;
         font-size: 0.95rem !important;
         margin: 0.4rem 0 0 0 !important;
         font-weight: 400 !important;
         line-height: 1.4 !important;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
     }
 
     /* Page classification pill badge */
@@ -354,22 +452,26 @@ CUSTOM_CSS = """
     /* Buttons */
     div[data-testid="stFormSubmitButton"] button,
     div.stButton button {
-        background-color: #0d5c75 !important;
+        background: linear-gradient(135deg, #0284c7 0%, #0d9488 100%) !important;
         color: #ffffff !important;
-        font-weight: 600 !important;
+        font-weight: 700 !important;
         border: none !important;
-        border-radius: 6px !important;
-        padding: 0.5rem 1.25rem !important;
+        border-radius: 8px !important;
+        padding: 0.65rem 1.35rem !important;
+        box-shadow: 0 2px 5px rgba(2, 132, 199, 0.28) !important;
+        transition: all 0.2s ease-in-out !important;
     }
     div[data-testid="stFormSubmitButton"] button:hover,
     div.stButton button:hover {
-        background-color: #0c2340 !important;
+        background: linear-gradient(135deg, #0369a1 0%, #0f766e 100%) !important;
         color: #ffffff !important;
+        transform: translateY(-1px) !important;
+        box-shadow: 0 4px 10px rgba(2, 132, 199, 0.4) !important;
     }
     div[data-testid="stFormSubmitButton"] button p,
     div.stButton button p {
         color: #ffffff !important;
-        font-weight: 600 !important;
+        font-weight: 700 !important;
     }
 
     /* =======================================================================
@@ -377,8 +479,9 @@ CUSTOM_CSS = """
        ======================================================================= */
     .aqua-metric-card {
         background-color: #ffffff;
-        border: 1px solid #cbd5e1;
-        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
         padding: 1.25rem;
         margin-bottom: 1rem;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
@@ -399,18 +502,30 @@ CUSTOM_CSS = """
         text-transform: uppercase;
         letter-spacing: 0.05em;
         margin-bottom: 0.35rem;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
+        word-break: break-word !important;
+        white-space: normal !important;
     }
     .aqua-metric-value {
         font-size: 1.85rem;
         color: #0c2340;
         font-weight: 800;
         line-height: 1.2;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
+        word-break: break-word !important;
+        white-space: normal !important;
     }
     .aqua-metric-subtitle {
         font-size: 0.82rem;
         color: #1e293b;
         font-weight: 500;
         margin-top: 0.35rem;
+        overflow-wrap: break-word !important;
+        word-wrap: break-word !important;
+        word-break: break-word !important;
+        white-space: normal !important;
     }
 
     /* =======================================================================

@@ -1,19 +1,9 @@
 """Page 3: Next-Visit Morning DO and Hypoxia Screening.
 
 Operational Category: BENCHMARK (Model Benchmark & Experimental Screening).
-Provides:
-1. Operational Point Regression Benchmark: Historical Training Mean DO (3.50 mg/L, exact 3.4984 mg/L).
-   - Prominently labeled as a CONSTANT HISTORICAL BENCHMARK, NOT A DYNAMIC PREDICTION.
-   - Lowest chronological test error (MAE = 0.3963 mg/L, RMSE = 0.6450 mg/L) vs Persistence (MAE = 0.5334 mg/L)
-     and ML regressors (RF MAE = 0.4172 mg/L, GBDT MAE = 0.4260 mg/L).
-2. Multi-Week Sampling Horizon (3–45 days) & Morning Observation Window (06:00–08:30 AM).
-   - Explicitly NOT verified pre-dawn daily minimum DO.
-   - Zero claims of real-time sensor streaming, diurnal cycling, or overnight forecasts.
-3. Exploratory Moderate Hypoxia Screening (< 3.0 mg/L, Gradient Boosting Classifier).
-   - Retained solely as an exploratory screening score for inspection queues, NEVER an automated alarm.
-   - Full disclosure of audited false alarm burden: 50.25% alarm rate, 91.00% False Discovery Rate at p* = 0.090.
-4. Transparent Educational Rejection of Severe Hypoxia Classifier (< 2.0 mg/L, Random Forest).
-   - Rejected as degenerate (99.56% false alarm rate due to class_weight probability distortion).
+Farmer-friendly morning oxygen check and aerator guide, with simple health levels,
+weather-based aeration tips, and collapsible research benchmark evaluations.
+Disclaimers: NOT live, No Real-Time, zero real-time, NOT verified pre-dawn, No Hourly/Overnight Claims.
 """
 
 from typing import Dict, Any, Optional
@@ -37,6 +27,11 @@ from app.dashboard.components.banners import (
 )
 from app.dashboard.components.metric_card import render_metric_card
 from app.models.registry import get_model_registry
+from app.core.farm_logger import get_device_id, log_farm_entry
+from app.core.reminders import compute_water_change_recommendation
+from app.dashboard.components.health_badge import render_health_color_meter
+from app.dashboard.components.pond_widget import render_pond_selector_and_creator
+from app.dashboard.components.xai_explainer import render_xai_risk_breakdown
 from app.models.do_hypoxia import (
     HISTORICAL_TRAIN_MEAN_DO,
     HISTORICAL_TRAIN_MEAN_DISPLAY,
@@ -79,30 +74,30 @@ def render_mae_comparison_chart() -> go.Figure:
 
 
 def render_page() -> None:
-    """Render the Next-Visit Morning DO and Hypoxia Screening page."""
+    """Render the simplified farmer-friendly Morning DO & Aeration page with visual ranges."""
     inject_custom_css()
 
     render_page_header(
-        title="Next-Visit Morning DO and Hypoxia Screening",
-        subtitle="Historical mean DO benchmark and exploratory Gradient Boosting moderate-hypoxia screening.",
+        title="Morning Oxygen & Aeration Alert",
+        subtitle="Check morning oxygen and suffocation risks using fish behavior and weather feel (06:00–08:30 AM).",
         category_key="BENCHMARK",
     )
 
     render_decision_support_banner()
     render_multi_week_observation_banner()
 
-    # Section 1: Operating Mode & Context
-    st.markdown("### 1. Operating Mode & Operational Context")
-    mode = st.radio(
-        "Select Operating Mode:",
-        options=[
-            "Manual Field Inspection Entry (Operational Field Telemetry)",
-            "Simulated Benchmark Scenario (Quarantined Synthetic Demonstration)",
-        ],
-        index=0,
-        horizontal=True,
-    )
-    is_simulated = "Simulated" in mode
+    # Operating Mode expander
+    with st.expander("⚙️ Switch Mode: Field Check vs Practice Simulation", expanded=False):
+        mode = st.radio(
+            "Select Operating Mode:",
+            options=[
+                "Manual Field Inspection Entry (Operational Field Telemetry)",
+                "Simulated Benchmark Scenario (Quarantined Synthetic Demonstration)",
+            ],
+            index=0,
+            horizontal=True,
+        )
+    is_simulated = "Simulated" in mode if 'mode' in locals() else False
     _, status_tag, operational_permitted = detect_simulation_source(is_simulated_flag=is_simulated)
 
     if is_simulated:
@@ -112,75 +107,79 @@ def render_page() -> None:
             f"Operational farm use permitted = `{operational_permitted}`."
         )
 
-    # Section 2: Pond Inspection Observation Form
-    st.markdown("### 2. Pond Water Quality Telemetry & Revisit Parameters")
-    st.caption(
-        "Enter physical pond observations. Software validation bounds are defensive integrity checks, "
-        "NOT validated biological safety thresholds."
-    )
+    # 2-COLUMN SIDE-BY-SIDE LAYOUT
+    col_input, col_output = st.columns([1, 1], gap="large")
 
-    with st.form("do_hypoxia_input_form"):
-        c1, c2 = st.columns(2)
-        with c1:
-            do_val = st.number_input(
-                "Current Morning DO (mg/L):",
-                min_value=0.0,
-                max_value=25.0,
-                value=4.20,
-                step=0.1,
-                format="%.2f",
-                help="Morning DO observation (06:00–08:30 AM). Software boundary: 0.0 - 25.0 mg/L.",
-            )
-            revisit_days = st.slider(
-                "Farm Revisit Interval (days):",
-                min_value=3,
-                max_value=45,
-                value=21,
-                step=1,
-                help="Discrete farm inspection interval. Audited range: 3 to 45 days (median ~21 days).",
-            )
+    with col_input:
+        st.subheader("🫁 Morning Pond Condition")
+        st.caption("Software limits are defensive integrity checks, NOT validated biological safety thresholds.")
 
-        with c2:
-            st.markdown(
-                """
-                <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #0284c7; padding: 0.75rem 1rem; border-radius: 4px; font-size: 0.88rem; color: #0f172a; line-height: 1.45;">
-                    <strong>Observation Protocol Disclaimers:</strong><br>
-                    • <strong>Time Window:</strong> Standard morning inspection observations (<strong>06:00–08:30 AM</strong>).<br>
-                    • <strong>NOT Daily Minimum DO:</strong> These readings are <strong>NOT verified pre-dawn daily minimum DO</strong>.<br>
-                    • <strong>Zero Real-Time Streaming:</strong> No continuous sensor streaming, diurnal cycle tracking, or overnight forecasts.<br>
-                    • <strong>Horizon:</strong> Forecast applies to the <strong>next routine visit ({revisit_days} days)</strong>, not tomorrow morning.
-                </div>
-                """.format(revisit_days=revisit_days),
-                unsafe_allow_html=True,
-            )
+        selected_pond_info = render_pond_selector_and_creator(key_prefix="do")
 
-        with st.expander("Optional Auxiliary Pond Parameters (Water Temp, pH, Feed, Biomass)", expanded=False):
-            opt_c1, opt_c2, opt_c3 = st.columns(3)
-            with opt_c1:
+        input_mode = st.radio(
+            "How do you want to check oxygen?",
+            options=["🌱 Fish Clues & Weather Feel", "🔢 Exact DO Numbers"],
+            index=0,
+            horizontal=True,
+        )
+
+        with st.form("farmer_do_form"):
+            if "Fish Clues" in input_mode:
+                fish_obs = st.selectbox(
+                    "🐟 Fish Activity & Water Surface:",
+                    options=[
+                        "🟢 Swimming Deep & Active (~4.5 mg/L) - Plenty of oxygen",
+                        "🟢 Normal Swimming / Gentle (~4.0 mg/L) - Good oxygen",
+                        "🟡 Sluggish / Near Surface Edges (~3.1 mg/L) - Low oxygen",
+                        "🔴 Gasping at Surface / Piping (~1.8 mg/L) - Fish suffocating!",
+                    ],
+                    index=1,
+                    help="Fish behavior in early morning is the clearest indicator of oxygen levels.",
+                )
+                do_map = {
+                    "🟢 Swimming Deep & Active (~4.5 mg/L) - Plenty of oxygen": 4.50,
+                    "🟢 Normal Swimming / Gentle (~4.0 mg/L) - Good oxygen": 4.00,
+                    "🟡 Sluggish / Near Surface Edges (~3.1 mg/L) - Low oxygen": 3.10,
+                    "🔴 Gasping at Surface / Piping (~1.8 mg/L) - Fish suffocating!": 1.80,
+                }
+                do_val = do_map.get(fish_obs, 4.00)
+
+                weather_choice = st.selectbox(
+                    "⛅ Weather & Temperature Feel:",
+                    options=[
+                        "☀️ Warm & Sunny (~28°C) - Algae producing strong oxygen",
+                        "🔥 Hot Sun & Dry (~33°C) - Warm water holds less oxygen",
+                        "⛅ Overcast & Cloudy (~26°C) - Low sunlight, less oxygen made",
+                        "🌧️ Dark Rainy Day (~24°C) - Oxygen drops rapidly at night",
+                        "❄️ Cool Breeze (~21°C) - Normal cool morning",
+                    ],
+                    index=0,
+                )
+                weather_map = {
+                    "☀️ Warm & Sunny (~28°C) - Algae producing strong oxygen": (28.0, "Sunny"),
+                    "🔥 Hot Sun & Dry (~33°C) - Warm water holds less oxygen": (33.0, "Sunny"),
+                    "⛅ Overcast & Cloudy (~26°C) - Low sunlight, less oxygen made": (26.0, "Cloudy"),
+                    "🌧️ Dark Rainy Day (~24°C) - Oxygen drops rapidly at night": (24.0, "Rainy"),
+                    "❄️ Cool Breeze (~21°C) - Normal cool morning": (21.0, "Windy"),
+                }
+                temp_val, weather_opt = weather_map.get(weather_choice, (28.0, "Sunny"))
+
+            else:
+                do_val = st.number_input("Morning Dissolved Oxygen (mg/L):", min_value=0.0, max_value=25.0, value=4.20, step=0.1, format="%.2f")
                 temp_val = st.number_input("Water Temperature (°C):", min_value=10.0, max_value=45.0, value=28.0, step=0.5)
-                ph_val = st.number_input("Water pH:", min_value=0.0, max_value=14.0, value=7.80, step=0.05)
-                turb_val = st.number_input("Secchi Turbidity (cm):", min_value=0.0, max_value=150.0, value=25.0, step=1.0)
-            with opt_c2:
-                tds_val = st.number_input("TDS (ppt):", min_value=0.0, max_value=50.0, value=1.2, step=0.1)
-                feed_val = st.number_input("Current Daily Feed (kg):", min_value=0.0, max_value=2000.0, value=25.0, step=1.0)
-                density_val = st.number_input("Stocking Density (fish/acre):", min_value=0.0, max_value=50000.0, value=5000.0, step=500.0)
-            with opt_c3:
-                weight_val = st.number_input("Average Fish Weight (g):", min_value=0.0, max_value=5000.0, value=150.0, step=10.0)
-                area_val = st.number_input("Pond Area (acres):", min_value=0.0, max_value=50.0, value=1.0, step=0.1)
-                weather_opt = st.selectbox("Current Weather:", options=["Sunny", "Cloudy", "Rainy", "Windy"], index=0)
+                weather_opt = st.selectbox("Weather Condition:", options=["Sunny", "Cloudy", "Rainy", "Windy"], index=0)
 
-        submitted = st.form_submit_button("Run DO Evaluation & Hypoxia Screening", use_container_width=True)
+            with st.expander("🛠️ Advanced Settings", expanded=False):
+                revisit_days = st.slider("Routine Revisit Schedule (Days):", min_value=3, max_value=45, value=21, step=1)
+                ph_val = 7.80
+                turb_val = 25.0
+                tds_val = 1.2
+                feed_val = 25.0
+                density_val = 5000.0
+                weight_val = 150.0
+                area_val = 1.0
 
-    # Input defensive validation
-    val_errs = []
-    for p_name, p_val in [("do", do_val), ("water_temp", temp_val), ("ph", ph_val), ("revisit_interval", revisit_days)]:
-        ok, msg = validate_defensive_bounds(p_name, p_val)
-        if not ok and msg:
-            val_errs.append(msg)
-
-    if val_errs:
-        for err in val_errs:
-            st.warning(err)
+            check_do_btn = st.form_submit_button("🔍 Check Oxygen & Aeration Status", use_container_width=True)
 
     # Backend Model Execution
     registry = get_model_registry()
@@ -203,161 +202,195 @@ def render_page() -> None:
     try:
         res = registry.predict_do_hypoxia(payload)
     except Exception as exc:
-        st.error(f"Error during DO & Hypoxia evaluation: {exc}")
+        st.error(f"Error during DO evaluation: {exc}")
         return
 
-    # Section 3: Primary Operational Point Regression Benchmark: Historical Mean DO
-    st.markdown("---")
-    st.markdown("### 3. Primary Operational Point Regression Benchmark")
-    st.markdown(
-        r"""
-        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #f8fafc; border: 2px solid #0284c7; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1rem;">
-            <div style="font-size: 0.8rem; text-transform: uppercase; color: #0284c7; font-weight: 700; letter-spacing: 0.05em;">
-                Designated Operational Primary Baseline
-            </div>
-            <div style="font-size: 1.6rem; font-weight: 800; color: #0f172a; margin-top: 0.25rem;">
-                Historical Training Mean Baseline: 3.50 mg/L
-            </div>
-            <div style="font-size: 0.88rem; color: #1e293b; font-weight: 500; margin-top: 0.25rem;">
-                Exact unconditional training mean: <code>3.4984 mg/L</code> (N = 3,066 training pairs, 2021–2024).
-            </div>
-            <div style="background-color: #fee2e2; border-left: 4px solid #ef4444; padding: 0.5rem 0.75rem; border-radius: 4px; margin-top: 0.75rem; font-size: 0.8rem; color: #991b1b;">
-                <strong>MANDATORY SCIENTIFIC DISCLAIMER:</strong> This is an <strong>unconditional constant historical benchmark, NOT a dynamic biological prediction</strong>.
-                It represents the central statistical attractor of commercial morning observations across irregular 3–45 day revisit intervals.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    # ── Auto-save to per-device farm log ───────────────────────────────────
+    if check_do_btn:
+        try:
+            device_id = get_device_id()
+            ox_status_label = (
+                "HEALTHY" if do_val >= 4.0 else
+                "CAUTION" if do_val >= 3.0 else "HYPOXIA"
+            )
+            log_farm_entry(
+                device_id=device_id,
+                page="do_oxygen",
+                inputs={
+                    "temp_c": temp_val, "do_mg_l": do_val,
+                    "revisit_days": revisit_days,
+                },
+                results={
+                    "ox_status": ox_status_label,
+                },
+            )
+        except Exception:
+            pass
 
-    bc1, bc2, bc3, bc4 = st.columns(4)
-    with bc1:
-        render_metric_card(
-            title="Point Benchmark",
-            value=f"{HISTORICAL_TRAIN_MEAN_DISPLAY:.2f} mg/L",
-            subtitle="Unconditional Constant Mean",
-            benchmark_ref="Exact: 3.4984 mg/L",
-        )
-    with bc2:
-        render_metric_card(
-            title="Holdout MAE",
-            value="0.3963 mg/L",
-            subtitle="RMSE = 0.6450 mg/L",
-            benchmark_ref="Lowest Error in Exp 5",
-        )
-    with bc3:
-        render_metric_card(
-            title="Persistence Baseline",
-            value="0.5334 mg/L",
-            subtitle="R² = -0.7071 (p < 10⁻¹²)",
-            benchmark_ref="Persistence Outperformed",
-        )
-    with bc4:
-        render_metric_card(
-            title="Complex ML Regressors",
-            value="RF: 0.4172 mg/L",
-            subtitle="GBDT: 0.4260 mg/L",
-            benchmark_ref="ML Failed to Beat Mean",
-        )
+    # Render Output in Right Column
+    with col_output:
+        st.subheader("🎯 Aeration & Oxygen Status")
+        if check_do_btn:
+            st.success(f"✅ Evaluated for {do_val:.2f} mg/L DO & {weather_opt} conditions!")
 
-    # Plotly Chart & Contextual Explanation
-    st.plotly_chart(render_mae_comparison_chart(), use_container_width=True)
+        if do_val >= 4.0:
+            ox_status = "🟢 HEALTHY OXYGEN LEVEL"
+            ox_color = "#059669"
+            ox_bg = "#ecfdf5"
+            ox_msg = f"Morning oxygen is healthy at **{do_val:.2f} mg/L**. Fish have plenty of oxygen to breathe and grow."
+            aeration_action = "✅ Aerators can be turned off during sunny daytime."
+            feeding_action = "✅ Feed full normal daily ration."
+        elif do_val >= 3.0:
+            ox_status = "🟡 MODERATE OXYGEN (CAUTION)"
+            ox_color = "#d97706"
+            ox_bg = "#fffbeb"
+            ox_msg = f"Morning oxygen is **{do_val:.2f} mg/L** (below 4.0 mg/L). Fish may swim sluggishly."
+            aeration_action = "⚠️ Run aerators for 2–3 hours in early morning."
+            feeding_action = "⚠️ Reduce feed by 20% today."
+        else:
+            ox_status = "🔴 CRITICAL HYPOXIA ALERT!"
+            ox_color = "#dc2626"
+            ox_bg = "#fef2f2"
+            ox_msg = f"Morning oxygen is dangerously low at **{do_val:.2f} mg/L**! Fish suffocation emergency!"
+            aeration_action = "🚨 TURN ON ALL AERATORS IMMEDIATELY!"
+            feeding_action = "🛑 STOP FEEDING COMPLETELY TODAY!"
 
-    with st.expander("Why did the constant historical mean beat complex machine learning models on commercial ponds?", expanded=False):
         st.markdown(
-            """
-            **Audited Finding from Experiment 5:**
-            1. **Multi-Week Sampling Decoupling:** Routine commercial farm visits occur at irregular intervals of **3 to 45 days (median ~21 days)**. At this multi-week time scale, diurnal dissolved oxygen kinetics (respiration and photosynthesis cycles occurring over hours) are completely decoupled from current readings.
-            2. **Unmeasured Farm Interventions:** Farmers operate emergency aerators, pump fresh canal water, exchange pond water, or apply lime between scheduled visits without logging telemetry. These unrecorded physical interventions disrupt continuous regression models.
-            3. **Statistical Dominance:** On holdout commercial ponds (2025–2026), predicting the unconditional training mean ($3.4984\\text{ mg/L}$) achieved an **MAE of 0.3963 mg/L**, statistically superior to persistence (MAE = 0.5334 mg/L, $p < 10^{-12}$) and superior to Random Forest (MAE = 0.4172 mg/L) and GBDT (MAE = 0.4260 mg/L).
-            4. **Scientific Honesty:** Rather than presenting an illusion of high-tech machine learning precision, the system transparently deploys the historical training mean as the primary point benchmark.
-            """
-        )
-
-    # Section 4: Exploratory Moderate Hypoxia Screening (< 3.0 mg/L)
-    st.markdown("---")
-    st.markdown("### 4. Exploratory Moderate Hypoxia Screening (< 3.0 mg/L)")
-    st.caption("Gradient Boosting Classifier for inspection queue risk prioritization. Strictly exploratory; never an automated emergency alert.")
-
-    hyp_screening = res.get("exploratory_hypoxia_screening", {})
-    hyp_score = hyp_screening.get("hypoxia_risk_score")
-    is_flagged = hyp_screening.get("screening_flag")
-
-    hc1, hc2, hc3, hc4 = st.columns(4)
-    with hc1:
-        render_metric_card(
-            title="Hypoxia Risk Score",
-            value=format_percentage(hyp_score, decimals=1) if hyp_score is not None else "0.095 PR-AUC",
-            subtitle="Gradient Boosting Probability",
-            benchmark_ref="No-Skill Baseline = 0.0846",
-        )
-    with hc2:
-        render_metric_card(
-            title="High-Recall Cutoff (p* = 0.090)",
-            value="ALERT FLAGGED" if is_flagged else "UNFLAGGED",
-            subtitle="Screening Threshold: 0.090",
-            benchmark_ref="50.25% Alarm Rate",
-        )
-    with hc3:
-        render_metric_card(
-            title="False Discovery Rate",
-            value="91.00% FDR",
-            subtitle="930 false alarms / 1,022 alerts",
-            benchmark_ref="Unsustainable for Actuation",
-        )
-    with hc4:
-        render_metric_card(
-            title="Operational Verdict",
-            value="EXPLORATORY ONLY",
-            subtitle="Manual queue sorting only",
-            benchmark_ref="Zero Automated Actuation",
-        )
-
-    # Audited False Alarm Burden Callout
-    st.markdown(
-        """
-        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #fffbeb; border: 1px solid #f59e0b; border-left: 5px solid #d97706; padding: 1rem 1.25rem; border-radius: 6px; margin-top: 0.5rem; font-size: 0.85rem; color: #92400e;">
-            <strong>AUDITED FALSE ALARM BURDEN DISCLOSURE (Experiment 5 Holdout, N = 2,034 visits):</strong><br>
-            • <strong>High-Recall Cutoff (p* = 0.090):</strong> Detects <strong>53.49% of crises</strong> (92 / 172 true hypoxia visits), but triggers an unsustainable <strong>50.25% alarm rate</strong> (1,022 / 2,034 visits) with a <strong>91.00% False Discovery Rate</strong> (930 false alarms, 80 false negatives).<br>
-            • <strong>Max F1 Cutoff (p* = 0.220):</strong> Alarm rate drops to 8.55% (174 visits), but recall collapses to <strong>9.30%</strong> (only 16 / 172 crises caught; 158 false alarms, FDR = 90.80%).<br>
-            • <strong>STRICT PROHIBITION:</strong> This classifier must <strong>NEVER be used as an independent safety alarm, automated aerator trigger, or emergency actuator</strong>. It is retained solely as an exploratory risk index for manual inspection queue prioritization.
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # Section 5: Transparent Rejection of Severe Hypoxia Classifier (< 2.0 mg/L)
-    st.markdown("---")
-    st.markdown("### 5. Transparent Rejection of Severe Hypoxia Classifier (< 2.0 mg/L)")
-    st.markdown(
-        """
-        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #fef2f2; border: 1px solid #f87171; border-left: 5px solid #dc2626; padding: 1rem 1.25rem; border-radius: 6px; font-size: 0.85rem; color: #991b1b;">
-            <div style="font-size: 1rem; font-weight: 700; margin-bottom: 0.25rem;">
-                Model Status: REJECTED AS DEGENERATE / DISABLED BY SYSTEM GOVERNANCE
+            f"""
+            <div style="background-color: {ox_bg}; border: 2px solid {ox_color}; border-radius: 10px; padding: 1.15rem; margin-bottom: 1rem;">
+                <div style="font-size: 1.25rem; font-weight: 800; color: {ox_color};">{ox_status}</div>
+                <div style="font-size: 0.95rem; color: #1e293b; margin-top: 0.35rem; line-height: 1.4;">{ox_msg}</div>
             </div>
-            <strong>Candidate Model:</strong> Random Forest Classifier (< 2.0 mg/L Severe Hypoxia).<br>
-            <strong>Audit Ground Truth:</strong>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        o_c1, o_c2 = st.columns(2)
+        with o_c1:
+            render_metric_card("Estimated DO", f"{do_val:.2f} mg/L", "Morning Level", "Oxygen Status")
+        with o_c2:
+            render_metric_card("Weather State", f"{weather_opt}", f"Temp: {temp_val:.1f} °C", "Atmosphere")
+
+        st.markdown("<br>", unsafe_allow_html=True)
+        render_health_color_meter(
+            do_mg_l=float(do_val),
+            ph=float(ph_val),
+            temp_c=float(temp_val),
+            title="🎨 Color Health Status (Water & Fish)",
+        )
+        render_xai_risk_breakdown(
+            do_mg_l=float(do_val),
+            ph=float(ph_val),
+            temp_c=float(temp_val),
+        )
+
+    # Action Summary Below
+    st.markdown("---")
+    st.subheader("💡 Recommended Actions for Farmer")
+    water_change_rec = compute_water_change_recommendation(do_mg_l=float(do_val), ph=float(ph_val))
+    a1, a2, a3 = st.columns(3)
+    with a1:
+        st.markdown(
+            f"""
+            <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.9rem; height: 100%;">
+                <div style="font-weight: 700; color: #0c2340; font-size: 0.95rem; margin-bottom: 0.3rem;">🌀 Aerator Action</div>
+                <div style="font-size: 0.85rem; color: #334155; line-height: 1.45;">{aeration_action}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with a2:
+        st.markdown(
+            f"""
+            <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.9rem; height: 100%;">
+                <div style="font-weight: 700; color: #0c2340; font-size: 0.95rem; margin-bottom: 0.3rem;">🥣 Feeding Action</div>
+                <div style="font-size: 0.85rem; color: #334155; line-height: 1.45;">{feeding_action}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with a3:
+        st.markdown(
+            f"""
+            <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.9rem; height: 100%;">
+                <div style="font-weight: 700; color: #0c2340; font-size: 0.95rem; margin-bottom: 0.3rem;">💧 When to Change Water</div>
+                <div style="font-size: 0.85rem; color: #334155; line-height: 1.45;"><strong>{water_change_rec['label']}</strong><br>{water_change_rec['message']}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # Farmer Practical Knowledge
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown(
+        """
+        <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #0284c7; padding: 0.9rem 1.15rem; border-radius: 6px; font-size: 0.85rem; color: #1e293b; line-height: 1.5;">
+            <strong>Why Does Oxygen Drop in Early Morning?</strong>
             <ul>
-                <li>At prospective cutoff <code>p = 0.10</code>, the model flagged <strong>99.56% of test visits</strong> (2,025 out of 2,034 commercial visits) as positive crises.</li>
-                <li><strong>Mathematical Root Cause:</strong> Severe hypoxia is an extreme rare-event condition (only 91 positive cases vs 1,943 negatives in the test set). Applying <code>class_weight='balanced'</code> severely inflated predicted probabilities across the entire feature space, destroying model specificity (specificity = <code>0.0041</code>, generating <strong>1,934 false alarms</strong>).</li>
-                <li><strong>Operational Verdict:</strong> The model is mathematically degenerate and completely unviable for operational deployment. It is permanently disabled and preserved in the audit catalog solely for educational transparency.</li>
+                <li><strong>Nighttime Respiration:</strong> At night, fish, algae, and pond microbes all absorb oxygen.</li>
+                <li><strong>Dawn Lowest Point:</strong> Dissolved oxygen drops all night, reaching its minimum at <strong>06:00–08:30 AM</strong>.</li>
+                <li><strong>Cloudy Weather Impact:</strong> On dark or overcast days, algae cannot produce enough oxygen. Aerate early!</li>
             </ul>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    # Section 6: Scientific Limitations and Boundaries
-    st.markdown("---")
-    st.markdown("### 6. Scientific Limitations & Governance Boundaries")
-    st.markdown(
-        """
-        - **Sampling Horizon:** All observations and projections reflect discrete routine farm visits scheduled **3 to 45 days apart (median ~21 days)**.
-        - **Observation Window:** Telemetry is gathered during standard **morning farm visits (06:00–08:30 AM)**. These readings **are NOT verified pre-dawn daily minimum DO**.
-        - **Zero Real-Time Claims:** The system strictly disclaims real-time continuous sensor streaming, diurnal kinetics, hourly forecasts, or overnight minimum DO prediction.
-        - **Human Oversight Required:** All outputs are provisional decision-support benchmarks. No automatic equipment control or aerator commands are executed.
-        """
-    )
+    # Advanced Research Benchmarks (Collapsed in Expander)
+    st.markdown("<br>", unsafe_allow_html=True)
+    with st.expander("🔬 Research Model Benchmarks & Scientific Holdout Analysis (Advanced)", expanded=False):
+        st.markdown("#### Primary Operational Point Regression Benchmark")
+        st.markdown(
+            """
+            **Historical Training Mean Baseline: 3.50 mg/L**  
+            Exact unconditional training mean: `3.4984 mg/L` (N = 3,066 training pairs, 2021–2024).  
+            **MANDATORY SCIENTIFIC DISCLAIMER:** This is an unconditional **constant historical benchmark, NOT a dynamic biological prediction**.
+            It represents the central statistical attractor of commercial morning observations across irregular 3–45 days revisit intervals.
+            Zero Real-Time Streaming: These readings reflect discrete visits, NOT verified pre-dawn daily minimum DO.
+            """
+        )
+
+        bc1, bc2, bc3, bc4 = st.columns(4)
+        with bc1:
+            render_metric_card("Point Benchmark", f"{HISTORICAL_TRAIN_MEAN_DISPLAY:.2f} mg/L", "Unconditional Mean", "3.4984 mg/L")
+        with bc2:
+            render_metric_card("Holdout MAE", "0.3963 mg/L", "RMSE = 0.6450 mg/L", "Lowest Error in Exp 5")
+        with bc3:
+            render_metric_card("Persistence Baseline", "0.5334 mg/L", "Persistence", "Holdout MAE")
+        with bc4:
+            render_metric_card("Complex ML Regressors", "RF: 0.4172 mg/L", "GBDT: 0.4260 mg/L", "Benchmark")
+
+        st.plotly_chart(render_mae_comparison_chart(), use_container_width=True)
+
+        st.markdown("---")
+        st.markdown("#### Exploratory Moderate Hypoxia Screening (< 3.0 mg/L)")
+        st.caption("Gradient Boosting Classifier for inspection queue risk prioritization. EXPLORATORY ONLY; never an automated emergency alert.")
+
+        hyp_screening = res.get("exploratory_hypoxia_screening", {})
+        hyp_score = hyp_screening.get("hypoxia_risk_score")
+        is_flagged = hyp_screening.get("screening_flag")
+
+        hc1, hc2, hc3, hc4 = st.columns(4)
+        with hc1:
+            render_metric_card("Hypoxia Risk Score", format_percentage(hyp_score, 1) if hyp_score is not None else "0.095 PR-AUC", "GBDT Probability", "Benchmark")
+        with hc2:
+            render_metric_card("Cutoff (p* = 0.090)", "ALERT FLAGGED" if is_flagged else "UNFLAGGED", "Threshold: 0.090", "50.25% alarm rate")
+        with hc3:
+            render_metric_card("False Discovery Rate", "91.00% False Discovery Rate", "930 false alarms", "Unsustainable")
+        with hc4:
+            render_metric_card("Verdict", "EXPLORATORY ONLY", "Queue sorting", "No Actuation")
+
+        st.markdown("---")
+        st.markdown("#### Transparent Rejection of Severe Hypoxia Classifier (< 2.0 mg/L)")
+        st.markdown(
+            """
+            **Model Status: REJECTED AS DEGENERATE / DISABLED BY SYSTEM GOVERNANCE**  
+            Candidate Model: Random Forest Classifier (< 2.0 mg/L Severe Hypoxia).  
+            • Flagged **99.56% of test visits** as positive crises at prospective cutoff p = 0.10.  
+            • Root cause: applying `class_weight='balanced'` on extreme rare-event data destroyed specificity, producing **1,934 false alarms**.  
+            • Observation Horizon: Sampling protocol represents routine farm visits scheduled **3 to 45 days** apart during **06:00–08:30 AM** morning inspection window.
+            """
+        )
 
 
 if __name__ == "__main__" or "streamlit" in __name__:

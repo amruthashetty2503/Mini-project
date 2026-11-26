@@ -1,8 +1,7 @@
-"""AI-Based Precision Aquaculture Decision-Support System.
+"""Fish Farm Smart Assistant - Precision Aquaculture System.
 
-Main Application Launcher (Phase 5 Dashboard).
-Coordinates multi-page navigation, operational categorization, and system-level
-governance disclaimers across all 7 dashboard modules.
+Farmer-friendly Decision Support Dashboard.
+Provides simple, clear water quality checks, morning oxygen alerts, and daily feeding advice.
 """
 
 import sys
@@ -15,10 +14,11 @@ if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
 from app.dashboard.utils.styles import inject_custom_css
+from app.dashboard.components.reminder_widget import render_sidebar_due_alerts
 
 # Application Page Configuration
 st.set_page_config(
-    page_title="Precision Aquaculture DSS",
+    page_title="Fish Farm Smart Assistant",
     page_icon="🐟",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -27,67 +27,75 @@ st.set_page_config(
 # Inject Global Aesthetic Styling
 inject_custom_css()
 
-# Define Navigation Structure Using Categorized Sections
+# Define Farmer-Friendly Navigation Structure
 pages = {
-    "Operational Monitoring": [
+    "🚜 Daily Farm Tools": [
         st.Page(
             "app/dashboard/pages/01_Overview.py",
-            title="Pond Monitoring Overview",
+            title="Pond Health Overview",
             icon="🏠",
             default=True,
         ),
         st.Page(
             "app/dashboard/pages/02_Water_Quality_Toxicity.py",
-            title="Water Quality & Toxicity Screening",
+            title="Water Quality & Safety Check",
             icon="🧪",
         ),
         st.Page(
             "app/dashboard/pages/03_Next_Visit_DO_Hypoxia.py",
-            title="Next-Visit Morning DO & Hypoxia",
+            title="Morning Oxygen & Aeration Alert",
             icon="🫁",
         ),
         st.Page(
             "app/dashboard/pages/04_Growth_Feeding_Advisor.py",
-            title="Fish Weight & Feeding Advisory",
+            title="Daily Feeding & Growth Guide",
             icon="🐟",
         ),
         st.Page(
             "app/dashboard/pages/05_Historical_Data_Explorer.py",
-            title="Historical Observations Explorer",
-            icon="📈",
+            title="Pond History & Past Logs",
+            icon="📋",
         ),
-    ],
-    "Simulation & Sandbox": [
         st.Page(
-            "app/dashboard/pages/06_Simulation_Sandbox.py",
-            title="Simulated Scenarios Sandbox",
-            icon="🔬",
-        ),
-    ],
-    "System Governance": [
-        st.Page(
-            "app/dashboard/pages/07_Model_Registry_Governance.py",
-            title="Governance & Benchmark Catalog",
-            icon="🛡️",
+            "app/dashboard/pages/06_My_Farm_Logs.py",
+            title="My Farm Logs",
+            icon="📒",
         ),
     ],
 }
 
-# Render Sidebar Branding & Disclaimers
+# NOTE: Advanced pages exist on disk but are not shown in farmer navigation:
+# app/dashboard/pages/06_Simulation_Sandbox.py  (What-If Simulator - hidden)
+# app/dashboard/pages/07_Model_Registry_Governance.py  (Technical Specs - hidden)
+
+# Render Sidebar Branding
 with st.sidebar:
     st.markdown(
         """
-        <div style="padding: 0.5rem 0 1rem 0; border-bottom: 1px solid #cbd5e1; margin-bottom: 1rem;">
-            <div style="font-size: 1.15rem; font-weight: 800; color: #0c2340;">
-                🐟 Precision AquaDSS
+        <div style="padding: 0.5rem 0 1rem 0; border-bottom: 1px solid #cbd5e1; margin-bottom: 0.75rem;">
+            <div style="font-size: 1.25rem; font-weight: 800; color: #0c2340; display: flex; align-items: center; gap: 0.5rem;">
+                🐟 Fish Farm Assistant
             </div>
-            <div style="font-size: 0.78rem; font-weight: 600; color: #334155; margin-top: 0.15rem;">
-                Toxicity & Yield Decision Support (BAI507P)
+            <div style="font-size: 0.82rem; font-weight: 600; color: #0d5c75; margin-top: 0.2rem;">
+                Smart Water Health & Daily Feeding Guide
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
+
+    # Quick Farmer Help Tip Box
+    st.markdown(
+        """
+        <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 0.65rem 0.85rem; margin-bottom: 1rem; font-size: 0.8rem; color: #065f46; line-height: 1.4;">
+            <strong>🌱 Quick Farmer Tip:</strong><br>
+            Always test morning water between <strong>06:00–08:30 AM</strong> when oxygen levels are lowest. Turn on aerators if oxygen is below 3.0 mg/L!
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    render_sidebar_due_alerts()
 
 # Execute Multi-Page Navigation
 nav = st.navigation(pages)
@@ -98,9 +106,9 @@ with st.sidebar:
     st.markdown("---")
     st.markdown(
         """
-        <div style="font-size: 0.75rem; color: #1e293b; line-height: 1.45; font-weight: 500;">
-            <strong style="color: #0c2340;">System Safeguards:</strong><br>
-            • Decision-support only (<code>is_automatic_control = False</code>)<br>
+        <div style="font-size: 0.75rem; color: #334155; line-height: 1.45; font-weight: 500;">
+            <strong style="color: #0c2340;">ℹ️ Farmer Guidance Note:</strong><br>
+            • Decision-support tool for farmers (<code>is_automatic_control = False</code>)<br>
             • Sampling interval: 3–45 days (routine visits)<br>
             • Morning observations: 06:00–08:30 AM<br>
             • No continuous real-time or overnight minimum DO claims<br>
@@ -109,3 +117,4 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
+

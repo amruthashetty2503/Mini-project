@@ -1,0 +1,402 @@
+"""Reusable UI components for Revisit & Water Change Reminders."""
+
+from datetime import datetime, date, time, timedelta
+from typing import Optional
+import streamlit as st
+
+from app.core.farm_logger import get_device_id
+from app.core.pond_manager import load_ponds
+from app.core.reminders import (
+    schedule_revisit_and_water_reminders,
+    get_active_reminders,
+    mark_reminder_notified,
+    dismiss_reminder,
+    cancel_or_complete_visit,
+    send_windows_toast,
+    build_whatsapp_link,
+    build_ics_calendar,
+)
+
+
+def render_sidebar_due_alerts() -> None:
+    """Render any due revisit / water change reminders in the sidebar and pop Windows toast."""
+    device_id = get_device_id()
+    active = get_active_reminders(device_id)
+    due = active["due"]
+    upcoming = active["upcoming"]
+
+    if due:
+        st.markdown("### 🔔 Active Farm Alerts")
+        for item in due[:3]:
+            bg = "#fef2f2" if item.get("urgency") == "CRITICAL" or item.get("kind") == "30_MINS_BEFORE" else "#fffbeb"
+            border = "#ef4444" if bg == "#fef2f2" else "#f59e0b"
+            st.markdown(
+                f"""
+                <div style="background-color: {bg}; border: 1.5px solid {border}; border-radius: 8px; padding: 0.6rem 0.75rem; margin-bottom: 0.5rem; font-size: 0.78rem; color: #1e293b;">
+                    <strong>{item['title']}</strong><br>
+                    {item['message']}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if not item.get("notified"):
+                st.toast(f"[{item.get('pond_name', 'Pond')}] {item['title']}: {item['message']}", icon="🔔")
+                send_windows_toast(f"[{item.get('pond_name', 'Pond')}] {item['title']}", item["message"])
+                mark_reminder_notified(device_id, item["id"])
+
+            wa_msg = f"🐟 {item.get('pond_name', 'Pond')} Alert ({item['title']}): {item['message']}"
+            wa_link = build_whatsapp_link(item.get("phone", ""), wa_msg)
+            sc_a, sc_b = st.columns(2)
+            with sc_a:
+                st.link_button("📲 WhatsApp", wa_link, use_container_width=True)
+            with sc_b:
+                if st.button("✓ Done", key=f"side_dismiss_{item['id']}", use_container_width=True):
+                    dismiss_reminder(device_id, item["id"])
+                    st.rerun()
+
+    elif upcoming:
+        next_item = upcoming[0]
+        try:
+            sched_str = datetime.fromisoformat(next_item["scheduled_at"]).strftime("%d %b, %I:%M %p")
+        except Exception:
+            sched_str = next_item.get("scheduled_at", "")
+        st.markdown(
+            f"""
+            <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 0.55rem 0.75rem; margin-bottom: 0.75rem; font-size: 0.78rem; color: #1e3a8a;">
+                <strong>🗓️ Next Reminder:</strong><br>
+                {next_item['title']}<br>
+                <span style="color: #2563eb;">At {sched_str}</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+
+def render_revisit_scheduler_inputs(default_days: int = 14, key_prefix: str = "p") -> dict:
+    """Render Pond Name, Next Revisit Date & Time, and optional WhatsApp number inside a form."""
+    st.markdown("**📅 Revisit & Water-Change Reminder**")
+    r_c1, r_c2 = st.columns(2)
+    with r_c1:
+        pond_name = st.text_input("Pond Name / ID:", value="Pond 1", key=f"{key_prefix}_pond")
+        revisit_date = st.date_input(
+            "Next Revisit Date:",
+            value=date.today() + timedelta(days=default_days),
+            min_value=date.today(),
+            key=f"{key_prefix}_rev_date",
+        )
+    with r_c2:
+        revisit_time = st.time_input(
+            "Revisit Time:",
+            value=time(7, 0),
+            key=f"{key_prefix}_rev_time",
+        )
+        phone = st.text_input(
+            "Mobile / WhatsApp (Optional):",
+            value="",
+            placeholder="e.g. 919876543210",
+            key=f"{key_prefix}_phone",
+            help="Optional: used to create a 1-click WhatsApp reminder message.",
+        )
+
+    enable_reminders = st.checkbox(
+        "🔔 Schedule alerts (1 day before, 30 mins before & water change)",
+        value=True,
+        key=f"{key_prefix}_enable_rem",
+    )
+    return {
+        "pond_name": pond_name,
+        "revisit_dt": datetime.combine(revisit_date, revisit_time),
+        "phone": phone,
+        "enable_reminders": enable_reminders,
+    }
+
+
+def trigger_and_display_scheduled_reminders(
+    sched_info: dict,
+    nh3_mg_l: Optional[float] = None,
+    do_mg_l: Optional[float] = None,
+    ph: Optional[float] = None,
+    key_prefix: str = "p",
+) -> None:
+    """Save the 3 reminders and display confirmation + WhatsApp / Calendar buttons."""
+    if not sched_info.get("enable_reminders"):
+        return
+
+    device_id = get_device_id()
+    created = schedule_revisit_and_water_reminders(
+        device_id=device_id,
+        pond_name=sched_info["pond_name"],
+        revisit_dt=sched_info["revisit_dt"],
+        nh3_mg_l=nh3_mg_l,
+        do_mg_l=do_mg_l,
+        ph=ph,
+        phone=sched_info.get("phone", ""),
+    )
+
+    water_rem = next((x for x in created if x["kind"] == "WATER_CHANGE"), created[-1])
+    one_day_dt = datetime.fromisoformat(created[0]["scheduled_at"]).strftime("%d %b %Y, %I:%M %p")
+    thirty_min_dt = datetime.fromisoformat(created[1]["scheduled_at"]).strftime("%d %b %Y, %I:%M %p")
+
+    st.success(
+        f"🔔 **3 Reminders Scheduled for {sched_info['pond_name']}:**\n"
+        f"- 📅 **1 Day Before:** {one_day_dt}\n"
+        f"- ⏰ **30 Mins Before:** {thirty_min_dt}\n"
+        f"- 💧 **Water Change:** {water_rem.get('label', 'Scheduled')}"
+    )
+
+    # Send immediate Windows confirmation toast if urgent water change or just confirmation
+    if water_rem.get("urgency") == "CRITICAL":
+        send_windows_toast(water_rem["title"], water_rem["message"])
+    else:
+        send_windows_toast(
+            f"Pond Reminders Set ({sched_info['pond_name']})",
+            f"Alerts set for 1 day & 30 mins before {sched_info['revisit_dt'].strftime('%d %b %I:%M %p')}.",
+        )
+
+    # Action buttons: WhatsApp + Calendar (.ics)
+    wa_summary = (
+        f"🐟 Fish Farm Reminder ({sched_info['pond_name']}):\n"
+        f"• Revisit: {sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}\n"
+        f"• 1-Day Alert: {one_day_dt}\n"
+        f"• 30-Min Alert: {thirty_min_dt}\n"
+        f"• Water Change: {water_rem['message']}"
+    )
+    wa_url = build_whatsapp_link(sched_info.get("phone", ""), wa_summary)
+    ics_data = build_ics_calendar(created)
+
+    b1, b2 = st.columns(2)
+    with b1:
+        st.link_button("📲 Send Reminder to WhatsApp", wa_url, use_container_width=True)
+    with b2:
+        st.download_button(
+            "📆 Add to Phone/PC Calendar (.ics)",
+            data=ics_data,
+            file_name=f"pond_reminders_{sched_info['pond_name'].replace(' ', '_')}.ics",
+            mime="text/calendar",
+            key=f"{key_prefix}_ics_{created[0]['id']}",
+            use_container_width=True,
+        )
+
+
+def compute_appropriate_revisit(
+    do_mg_l: Optional[float] = None,
+    nh3_mg_l: Optional[float] = None,
+    ph: Optional[float] = None,
+    temp_c: Optional[float] = None,
+    feed_kg: Optional[float] = None,
+    planned_hours: int = 24,
+) -> dict:
+    """Predict appropriate next visit (in hours) for fish feeding, pond check, and water change."""
+    now_dt = datetime.now()
+
+    # 1. Predict safe next visit in hours
+    if (nh3_mg_l is not None and nh3_mg_l >= 0.10) or (do_mg_l is not None and do_mg_l < 2.5):
+        rec_hours = 6
+        water_change_hours = 0
+        water_change_text = "NOW (Within 1–2 hrs — Exchange 20–25% water)"
+        feed_visit_text = "Within 6–12 hrs (Check recovery before resuming feed)"
+        time_window = "Next 6–12 Hours / Early Dawn (06:00 AM)"
+        condition_reason = "Critical water/oxygen stress detected."
+    elif (nh3_mg_l is not None and nh3_mg_l >= 0.05) or (do_mg_l is not None and do_mg_l < 3.5) or (ph is not None and (ph < 6.5 or ph > 8.8)) or (temp_c is not None and temp_c >= 33.0):
+        rec_hours = 12
+        water_change_hours = 24
+        water_change_text = "Within 24 Hours (15% fresh water exchange)"
+        feed_visit_text = "Within 12 Hours (Give reduced feed & recheck oxygen)"
+        time_window = "06:30 AM – 07:30 AM (Morning DO Minimum)"
+        condition_reason = "Moderate water stress — revisit within 12–24 hrs."
+    else:
+        heavy_feed = feed_kg is not None and feed_kg >= 35.0
+        rec_hours = 24
+        water_change_hours = 168 if heavy_feed else 336  # 7 days vs 14 days
+        water_change_text = f"In {water_change_hours // 24} days ({(now_dt + timedelta(hours=water_change_hours)).strftime('%d %b %Y')}) — 10–15% refresh"
+        feed_visit_text = "Within 24 Hours (Daily feeding & morning pond check)"
+        time_window = "06:30 AM – 08:00 AM (Routine Morning Visit)"
+        condition_reason = "Pond water is healthy; fish need daily feeding every 24 hrs."
+
+    # 2. Color verdict on farmer's planned_hours
+    if planned_hours > 48 or (rec_hours <= 12 and planned_hours > rec_hours):
+        urgency = "CRITICAL (RED)"
+        color = "#dc2626"
+        bg = "#fef2f2"
+        if planned_hours > 48:
+            gap_warning = f"🔴 DANGER: Waiting {planned_hours} hours ({planned_hours/24:.1f} days) is TOO LONG! Fish need feeding & water checks within {rec_hours} hrs."
+        else:
+            gap_warning = f"🔴 DANGER: {condition_reason} Do not wait {planned_hours} hrs — visit within {rec_hours} hrs!"
+    elif planned_hours > 24:
+        urgency = "CAUTION (YELLOW)"
+        color = "#d97706"
+        bg = "#fffbeb"
+        gap_warning = f"🟡 CAUTION: {planned_hours} hours is longer than daily feeding. Recommended visit: within {rec_hours} hrs."
+    else:
+        urgency = "SAFE (GREEN)"
+        color = "#059669"
+        bg = "#ecfdf5"
+        gap_warning = f"🟢 GOOD PLAN: Visiting within {planned_hours} hours keeps feeding and water safety on track."
+
+    rec_dt = now_dt + timedelta(hours=rec_hours)
+    return {
+        "hours": rec_hours,
+        "days": max(1, round(rec_hours / 24)),
+        "date": rec_dt.date(),
+        "time": rec_dt.time().replace(second=0, microsecond=0),
+        "water_change_text": water_change_text,
+        "feed_visit_text": feed_visit_text,
+        "time_window": time_window,
+        "urgency": urgency,
+        "color": color,
+        "bg": bg,
+        "reason": gap_warning,
+    }
+
+
+def render_next_visit_advisor_box(
+    do_mg_l: Optional[float] = None,
+    nh3_mg_l: Optional[float] = None,
+    ph: Optional[float] = None,
+    temp_c: Optional[float] = None,
+    feed_kg: Optional[float] = None,
+    key_prefix: str = "p",
+) -> int:
+    """Box 2: Separate Next Visit Check box (in Hours) predicting when to visit for feed & water change."""
+    with st.container(border=True):
+        st.markdown("#### 2️⃣ Next Visit Check (Hours Scale)")
+        with st.form(f"{key_prefix}_next_visit_form"):
+            planned_hours = st.slider(
+                "Within how many hours do you plan to visit next?",
+                min_value=1,
+                max_value=72,
+                value=st.session_state.get(f"{key_prefix}_planned_hours", 24),
+                step=1,
+                key=f"{key_prefix}_slider_hours",
+            )
+            st.caption(f"⏱️ Selected: **{planned_hours} hours** (~{planned_hours / 24:.1f} days)")
+            check_visit_btn = st.form_submit_button(
+                "🔍 Check Appropriate Next Visit Time",
+                use_container_width=True,
+            )
+
+        st.session_state[f"{key_prefix}_planned_hours"] = planned_hours
+        advice = compute_appropriate_revisit(
+            do_mg_l=do_mg_l,
+            nh3_mg_l=nh3_mg_l,
+            ph=ph,
+            temp_c=temp_c,
+            feed_kg=feed_kg,
+            planned_hours=planned_hours,
+        )
+        st.session_state[f"{key_prefix}_suggested_date"] = advice["date"]
+
+        if check_visit_btn or f"{key_prefix}_visit_checked" in st.session_state:
+            st.session_state[f"{key_prefix}_visit_checked"] = True
+            st.markdown(
+                f"""
+                <div style="background-color: {advice['bg']}; border: 2px solid {advice['color']}; border-radius: 8px; padding: 0.8rem 0.95rem; margin-top: 0.45rem;">
+                    <div style="font-weight: 800; color: {advice['color']}; font-size: 0.95rem;">
+                        {advice['reason']}
+                    </div>
+                    <hr style="margin: 0.45rem 0; border-color: {advice['color']}33;">
+                    <div style="font-size: 0.84rem; color: #1e293b; line-height: 1.5;">
+                        <strong>🥣 Visit for Fish Feed & Check:</strong> {advice['feed_visit_text']}<br>
+                        <strong>💧 When to Change Water:</strong> {advice['water_change_text']}<br>
+                        <strong>⏰ Best Time Window:</strong> {advice['time_window']}
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+    return max(1, round(planned_hours / 24))
+
+
+def render_schedule_revisit_box(
+    nh3_mg_l: Optional[float] = None,
+    do_mg_l: Optional[float] = None,
+    ph: Optional[float] = None,
+    default_days: int = 14,
+    key_prefix: str = "p",
+) -> None:
+    """Box 3: Separate Schedule Day & Time box for 1-day, 30-min, and water change alerts."""
+    suggested_date = st.session_state.get(
+        f"{key_prefix}_suggested_date",
+        date.today() + timedelta(days=default_days),
+    )
+
+    with st.container(border=True):
+        st.markdown("#### 3️⃣ Schedule Revisit Day, Time & Alerts")
+        device_id = get_device_id()
+        saved_ponds = [p["pond_id"] for p in load_ponds(device_id)]
+        pond_default = st.session_state.get(
+            "active_selected_pond",
+            st.session_state.get(f"{key_prefix}_selected_pond", saved_ponds[0] if saved_ponds else "Pond 1"),
+        )
+
+        with st.form(f"{key_prefix}_schedule_form"):
+            sc1, sc2 = st.columns(2)
+            with sc1:
+                if saved_ponds:
+                    idx = saved_ponds.index(pond_default) if pond_default in saved_ponds else 0
+                    pond_name = st.selectbox("Select Pond:", options=saved_ponds, index=idx, key=f"{key_prefix}_sched_pond_sel")
+                else:
+                    pond_name = st.text_input("Pond Name / ID:", value=pond_default, key=f"{key_prefix}_sched_pond")
+                revisit_date = st.date_input(
+                    "Choose Revisit Day:",
+                    value=suggested_date,
+                    min_value=date.today(),
+                    key=f"{key_prefix}_sched_date",
+                )
+            with sc2:
+                revisit_time = st.time_input(
+                    "Choose Revisit Time:",
+                    value=time(7, 0),
+                    key=f"{key_prefix}_sched_time",
+                )
+                phone = st.text_input(
+                    "Mobile / WhatsApp (Optional):",
+                    value="",
+                    placeholder="e.g. 919876543210",
+                    key=f"{key_prefix}_sched_phone",
+                )
+
+            sched_btn = st.form_submit_button(
+                "🔔 Schedule Revisit & Alerts (1 Day & 30 Mins Before)",
+                use_container_width=True,
+            )
+
+        if sched_btn:
+            sched_info = {
+                "pond_name": pond_name,
+                "revisit_dt": datetime.combine(revisit_date, revisit_time),
+                "phone": phone,
+                "enable_reminders": True,
+            }
+            trigger_and_display_scheduled_reminders(
+                sched_info,
+                nh3_mg_l=nh3_mg_l,
+                do_mg_l=do_mg_l,
+                ph=ph,
+                key_prefix=key_prefix,
+            )
+
+        # Show active scheduled visits with Complete / Cancel button
+        active = get_active_reminders(device_id)
+        all_active = active["due"] + active["upcoming"]
+        visits = {}
+        for item in all_active:
+            v_key = (item.get("pond_name", "Pond"), item.get("revisit_at", ""))
+            if v_key[1] and v_key not in visits:
+                visits[v_key] = item
+        if visits:
+            st.markdown("---")
+            st.markdown("**📋 Scheduled Visits (Cancel / Complete when done):**")
+            for (v_pond, v_rev), _ in list(visits.items())[:4]:
+                try:
+                    v_str = datetime.fromisoformat(v_rev).strftime("%d %b %Y, %I:%M %p")
+                except Exception:
+                    v_str = v_rev
+                vc1, vc2 = st.columns([3, 1.3])
+                with vc1:
+                    st.caption(f"🗓️ **{v_pond}** — {v_str}")
+                with vc2:
+                    if st.button("✅ Done / Cancel", key=f"{key_prefix}_cancel_{v_pond}_{v_rev}", use_container_width=True):
+                        cancel_or_complete_visit(device_id, v_pond, v_rev)
+                        st.success(f"Visit for {v_pond} marked completed & alerts cancelled.")
+                        st.rerun()

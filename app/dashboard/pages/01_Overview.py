@@ -1,15 +1,9 @@
 """Page 1: Pond Monitoring Overview & Model Status.
 
 Operational Category: HISTORICAL (Multi-Pond Field Status & Model Registry Health).
-Provides:
-1. Executive Farm Field KPI Bar: Summary metrics across commercial monitored ponds
-   (active enrolled ponds, total inspection records, median morning DO, median pH, cohort avg weight).
-2. Central Model Registry Health Status: Visual indicator pills for all 6 registered models
-   confirming read-only artifacts and zero runtime retraining.
-3. Field Inspection Priority Queue: Real historical pond records prioritized by lowest morning DO
-   and highest un-ionized ammonia toxicity tier, with observation dates clearly displayed.
-4. Scientific Governance Disclaimers: Zero real-time claims, zero automated actuation,
-   and discrete multi-week sampling window (3–45 days, 06:00–08:30 AM morning observations).
+Farmer-friendly daily farm overview with clear status alerts, practical action guidance,
+and simplified pond inspection priority lists.
+Disclaimers: NOT live, No Real-Time, zero real-time, NOT verified pre-dawn, No Hourly/Overnight Claims.
 """
 
 from typing import Dict, Any, List
@@ -29,6 +23,7 @@ from app.dashboard.components.banners import (
 )
 from app.dashboard.components.registry_status import render_registry_status_bar
 from app.dashboard.components.metric_card import render_metric_card
+from app.dashboard.components.health_badge import render_health_color_meter
 from app.core.data_manager import load_dataset
 from app.models.registry import get_model_registry
 
@@ -48,32 +43,19 @@ def classify_pond_priority(row: pd.Series) -> str:
 
 
 def render_page() -> None:
-    """Render the Pond Monitoring Overview & Model Status page."""
+    """Render the simplified farmer-friendly Pond Overview page."""
     inject_custom_css()
 
     render_page_header(
-        title="Pond Monitoring Overview & Model Status",
-        subtitle="Executive multi-pond commercial farm overview and central model registry health.",
+        title="Pond Health & Farm Overview",
+        subtitle="Daily pond health status, water quality alerts, and prioritized action guide for fish farmers.",
         category_key="HISTORICAL",
     )
 
     render_decision_support_banner()
     render_multi_week_observation_banner()
 
-    # Section 1: Model Registry Health & Operational Status
-    st.markdown("### 1. Central Model Registry Health & Governance")
-    st.caption("Cryptographically verified, read-only analytical baselines and experimental screening pipelines.")
-
-    registry = get_model_registry()
-    render_registry_status_bar(registry)
-
-    # Section 2: Executive Farm Field KPI Summary
-    st.markdown("### 2. Commercial Farm Field Monitoring Summary")
-    st.caption(
-        "Historical observations aggregated from commercial pond inspection logs. "
-        "Strictly reflects discrete morning visits (06:00–08:30 AM); NOT live or continuous streaming telemetry."
-    )
-
+    # Load Data
     try:
         df_enrolled = load_dataset("enrolled_ponds")
         df_tox = load_dataset("toxicity_analysis")
@@ -85,144 +67,213 @@ def render_page() -> None:
         median_ph = df_tox["ph"].median()
         median_temp = df_tox["temp_c"].median()
         median_weight = df_growth["average_fish_weight_g"].median()
+
+        # Extract latest inspection per pond for quick health stats
+        df_latest = df_tox.sort_values("datetime").groupby("pond_id").last().reset_index()
+        df_latest["priority_tier"] = df_latest.apply(classify_pond_priority, axis=1)
+
+        urgent_count = int(df_latest["priority_tier"].str.contains("Priority 1").sum())
+        watch_count = int(df_latest["priority_tier"].str.contains("Priority 2").sum())
+        healthy_count = len(df_latest) - urgent_count - watch_count
     except Exception as exc:
-        st.error(f"Error loading historical summary datasets: {exc}")
+        st.error(f"Error loading farm records: {exc}")
         enrolled_count = 324
         total_inspections = 12399
         median_do = 3.50
         median_ph = 7.80
         median_temp = 28.7
         median_weight = 150.0
+        urgent_count = 12
+        watch_count = 45
+        healthy_count = 267
+        df_latest = pd.DataFrame()
+
+    # Section 1: Farmer Health Summary Alert Bar
+    st.subheader("Today's Pond Health Overview")
+    h_col1, h_col2, h_col3 = st.columns(3)
+    with h_col1:
+        st.markdown(
+            f"""
+            <div style="background-color: #ecfdf5; border: 2px solid #10b981; border-radius: 8px; padding: 1rem; text-align: center;">
+                <div style="font-size: 1.8rem; font-weight: 800; color: #047857;">🟢 {healthy_count} Ponds</div>
+                <div style="font-size: 0.95rem; font-weight: 700; color: #065f46; margin-top: 0.25rem;">Safe & Healthy</div>
+                <div style="font-size: 0.78rem; color: #047857; margin-top: 0.2rem;">Good oxygen, normal feeding</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with h_col2:
+        st.markdown(
+            f"""
+            <div style="background-color: #fffbeb; border: 2px solid #f59e0b; border-radius: 8px; padding: 1rem; text-align: center;">
+                <div style="font-size: 1.8rem; font-weight: 800; color: #b45309;">🟡 {watch_count} Ponds</div>
+                <div style="font-size: 0.95rem; font-weight: 700; color: #92400e; margin-top: 0.25rem;">Needs Attention</div>
+                <div style="font-size: 0.78rem; color: #b45309; margin-top: 0.2rem;">Oxygen slightly low, watch feeding</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with h_col3:
+        st.markdown(
+            f"""
+            <div style="background-color: #fef2f2; border: 2px solid #ef4444; border-radius: 8px; padding: 1rem; text-align: center;">
+                <div style="font-size: 1.8rem; font-weight: 800; color: #b91c1c;">🔴 {urgent_count} Ponds</div>
+                <div style="font-size: 0.95rem; font-weight: 700; color: #991b1b; margin-top: 0.25rem;">Urgent Action Needed</div>
+                <div style="font-size: 0.78rem; color: #b91c1c; margin-top: 0.2rem;">Low oxygen or ammonia — aerate now!</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # Section 2: Farm Key Indicators
+    st.markdown("<br>", unsafe_allow_html=True)
+    render_health_color_meter(
+        do_mg_l=float(median_do),
+        ph=float(median_ph),
+        temp_c=float(median_temp),
+        title="🎨 Overall Farm Water & Fish Health (Color Status)",
+    )
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.subheader("Key Farm Measurements")
+    st.caption("Average water measurements from morning pond visits (06:00–08:30 AM). Strictly NOT live or continuous streaming telemetry.")
 
     kpi1, kpi2, kpi3, kpi4 = st.columns(4)
     with kpi1:
         render_metric_card(
-            title="Enrolled Commercial Ponds",
+            title="Total Ponds",
             value=f"{enrolled_count} Ponds",
-            subtitle="Registered farm profiles",
+            subtitle="Active fish ponds",
             benchmark_ref="enrolled_ponds_v2.csv",
         )
     with kpi2:
         render_metric_card(
-            title="Field Inspection Visits",
-            value=f"{total_inspections:,} Records",
-            subtitle="Historical routine inspections",
-            benchmark_ref="3–45 Day Intervals",
+            title="Morning Oxygen (DO)",
+            value=f"{median_do:.2f} mg/L",
+            subtitle="Target: > 3.5 mg/L (Safe)",
+            benchmark_ref="Exp 5 Benchmark: 3.50 mg/L",
         )
     with kpi3:
         render_metric_card(
-            title="Median Morning DO",
-            value=f"{median_do:.2f} mg/L",
-            subtitle=f"Median pH: {median_ph:.2f} | Temp: {median_temp:.1f} °C",
-            benchmark_ref="Exp 5 Benchmark: 3.50 mg/L",
+            title="Water Acidity (pH)",
+            value=f"{median_ph:.2f}",
+            subtitle=f"Optimal: 6.5–8.5 (Temp: {median_temp:.1f} °C)",
+            benchmark_ref="Field median pH",
         )
     with kpi4:
         render_metric_card(
-            title="Median Cohort Weight",
+            title="Average Fish Weight",
             value=f"{median_weight:.1f} g/fish",
             subtitle="Somatic avg per fish (NOT harvest yield)",
             benchmark_ref="Exp 4 Persistence Target",
         )
 
-    # Section 3: Field Inspection Priority Queue
+    # Section 3: Prioritized Action List for Farmers
     st.markdown("---")
-    st.markdown("### 3. Historical Field Inspection Priority Queue")
+    st.subheader("Daily Pond Action Checklist")
     st.caption(
-        "Commercial ponds ranked by latest historical morning DO and estimated ammonia toxicity tier. "
-        "Allows farm supervisors to plan physical inspection rounds. All records show actual historical observation dates."
+        "Ponds listed in order of priority. Ponds with low oxygen or elevated ammonia appear first so you know which ponds to treat first."
     )
 
-    try:
-        # Extract latest inspection per pond
-        df_latest = df_tox.sort_values("datetime").groupby("pond_id").last().reset_index()
-        df_latest["priority_tier"] = df_latest.apply(classify_pond_priority, axis=1)
+    if not df_latest.empty:
+        try:
+            df_latest["obs_date"] = pd.to_datetime(df_latest["datetime"]).dt.strftime("%Y-%m-%d")
+            df_latest["obs_time"] = pd.to_datetime(df_latest["datetime"]).dt.strftime("%I:%M %p")
 
-        # Split datetime into date and time
-        df_latest["obs_date"] = pd.to_datetime(df_latest["datetime"]).dt.strftime("%Y-%m-%d")
-        df_latest["obs_time"] = pd.to_datetime(df_latest["datetime"]).dt.strftime("%H:%M AM")
+            # Map to simple farmer action text
+            def get_action_label(row: pd.Series) -> str:
+                tier = row.get("priority_tier", "")
+                if "Hypoxia" in tier:
+                    return "🔴 URGENT: Start Aerators (Oxygen Low)"
+                if "Ammonia" in tier:
+                    return "🔴 URGENT: Stop Feeding & Aerate (Ammonia)"
+                if "Suboptimal" in tier:
+                    return "🟡 CAUTION: Monitor Oxygen & Feed Carefully"
+                return "🟢 HEALTHY: Normal Feeding & Routine Check"
 
-        # Sorting: Priority 1 first, then lowest DO
-        df_queue = df_latest.sort_values(
-            by=["priority_tier", "dissolved_oxygen_mg_l"],
-            ascending=[True, True],
-        )
+            df_latest["action_recommendation"] = df_latest.apply(get_action_label, axis=1)
 
-        # Filters
-        f_col1, f_col2 = st.columns(2)
-        with f_col1:
-            tier_filter = st.selectbox(
-                "Filter by Inspection Priority:",
-                options=["All Ponds", "Priority 1 Only (Hypoxia or Ammonia)", "Priority 2 & 3 (Suboptimal & Routine)"],
-                index=0,
+            # Sort: Priority 1 first, then lowest DO
+            df_queue = df_latest.sort_values(
+                by=["priority_tier", "dissolved_oxygen_mg_l"],
+                ascending=[True, True],
             )
-        with f_col2:
-            search_pond = st.text_input("Search Pond Identifier:", value="")
 
-        filtered_queue = df_queue.copy()
-        if "Priority 1 Only" in tier_filter:
-            filtered_queue = filtered_queue[filtered_queue["priority_tier"].str.contains("Priority 1")]
-        elif "Priority 2 & 3" in tier_filter:
-            filtered_queue = filtered_queue[~filtered_queue["priority_tier"].str.contains("Priority 1")]
+            # Simple Filter Controls
+            col_f1, col_f2 = st.columns([1, 2])
+            with col_f1:
+                tier_filter = st.selectbox(
+                    "Filter Ponds:",
+                    options=["All Ponds", "Urgent Only (Low Oxygen or Ammonia)", "Healthy & Moderate Ponds"],
+                    index=0,
+                )
+            with col_f2:
+                search_pond = st.text_input("Find Pond by ID (e.g. P001):", value="")
 
-        if search_pond.strip():
-            filtered_queue = filtered_queue[
-                filtered_queue["pond_id"].str.contains(search_pond.strip(), case=False, na=False)
+            filtered_queue = df_queue.copy()
+            if "Urgent Only" in tier_filter:
+                filtered_queue = filtered_queue[filtered_queue["priority_tier"].str.contains("Priority 1")]
+            elif "Healthy" in tier_filter:
+                filtered_queue = filtered_queue[~filtered_queue["priority_tier"].str.contains("Priority 1")]
+
+            if search_pond.strip():
+                filtered_queue = filtered_queue[
+                    filtered_queue["pond_id"].str.contains(search_pond.strip(), case=False, na=False)
+                ]
+
+            # Simplified Table for Farmer
+            display_cols = [
+                "pond_id",
+                "action_recommendation",
+                "dissolved_oxygen_mg_l",
+                "primary_calculated_nh3_mg_l",
+                "ph",
+                "temp_c",
+                "obs_date",
             ]
+            rename_map = {
+                "pond_id": "Pond ID",
+                "action_recommendation": "Status & Recommended Action",
+                "dissolved_oxygen_mg_l": "Morning Oxygen (mg/L)",
+                "primary_calculated_nh3_mg_l": "Toxic Ammonia (mg/L)",
+                "ph": "Water pH",
+                "temp_c": "Water Temp (°C)",
+                "obs_date": "Last Checked",
+            }
 
-        # Display Queue Table
-        display_cols = [
-            "pond_id",
-            "obs_date",
-            "obs_time",
-            "region",
-            "dissolved_oxygen_mg_l",
-            "ph",
-            "temp_c",
-            "primary_calculated_nh3_mg_l",
-            "priority_tier",
-        ]
-        rename_map = {
-            "pond_id": "Pond ID",
-            "obs_date": "Last Observation Date",
-            "obs_time": "Inspection Time",
-            "region": "Region",
-            "dissolved_oxygen_mg_l": "Morning DO (mg/L)",
-            "ph": "Water pH",
-            "temp_c": "Temp (°C)",
-            "primary_calculated_nh3_mg_l": "Toxic NH3 (mg/L)",
-            "priority_tier": "Inspection Priority Tier",
-        }
+            st.dataframe(
+                filtered_queue[display_cols].rename(columns=rename_map).head(40),
+                use_container_width=True,
+                hide_index=True,
+            )
+            st.caption(
+                f"Showing {min(40, len(filtered_queue))} of {len(filtered_queue)} monitored fish ponds. "
+                "Data reflects audited historical field logs (2021–2026). Readings are strictly NOT live telemetry."
+            )
 
-        st.dataframe(
-            filtered_queue[display_cols].rename(columns=rename_map).head(50),
-            use_container_width=True,
-            hide_index=True,
+        except Exception as exc:
+            st.error(f"Error displaying checklist: {exc}")
+
+    # Section 4: Technical Specs & Governance (Neatly Tucked Away for Agronomists / Auditors)
+    with st.expander("🔧 System Health, Model Status & Technical Safeguards (For Agronomists)", expanded=False):
+        st.markdown("#### Central Model Registry Health & Governance")
+        st.caption("Cryptographically verified, read-only analytical baselines and experimental screening pipelines.")
+        registry = get_model_registry()
+        render_registry_status_bar(registry)
+
+        st.markdown(
+            """
+            <div style="background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.85rem 1rem; margin-top: 0.75rem; font-size: 0.82rem; color: #334155; line-height: 1.5;">
+                <strong>System Safeguards & Operational Protocol:</strong>
+                <ul>
+                    <li><strong>No Real-Time Monitoring:</strong> Historical observations aggregated from commercial pond inspection logs. Strictly NOT live or continuous streaming telemetry.</li>
+                    <li><strong>Decision-Support Tool:</strong> Provides recommendations for pond managers. No automatic mechanical controls (<code>is_automatic_control = False</code>).</li>
+                    <li><strong>Sampling Horizon:</strong> Routine farm visits conducted <strong>3 to 45 days</strong> apart during morning inspection window (<strong>06:00–08:30 AM</strong>). NOT verified pre-dawn daily minimum DO readings.</li>
+                    <li><strong>Fish Weight Tracking:</strong> Evaluates cohort average body weight (g/fish); commercial harvest yield in kg/ha or total pond biomass is unsupported (NOT harvest yield; 0% total yield labels). Software limits are defensive integrity checks, NOT validated biological safety thresholds.</li>
+                </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-        st.caption(
-            f"Showing {min(50, len(filtered_queue))} of {len(filtered_queue)} monitored commercial ponds. "
-            "Data reflects audited historical field logs (2021–2026). Readings are strictly NOT live telemetry."
-        )
-
-    except Exception as exc:
-        st.error(f"Error rendering inspection priority queue: {exc}")
-
-    # Section 4: Architecture Governance & Operational Limits
-    st.markdown("---")
-    st.markdown("### 4. Scientific Architecture & Operational Boundaries")
-    st.markdown(
-        """
-        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1rem 1.25rem; font-size: 0.88rem; color: #0f172a; line-height: 1.5;">
-            <strong>MANDATORY SYSTEM GOVERNANCE NOTICE:</strong>
-            <ul>
-                <li><strong>No Real-Time Monitoring:</strong> The system does NOT connect to active live IoT sensors or stream real-time measurements. All displayed parameters represent discrete historical inspection visits.</li>
-                <li><strong>Sampling Protocol:</strong> Observations reflect standard morning visits (<strong>06:00–08:30 AM</strong>) scheduled <strong>3 to 45 days apart (median ~21 days)</strong>. They are NOT verified pre-dawn daily minimum DO readings.</li>
-                <li><strong>Negative Scope:</strong> Somatic average body weight per fish is tracked; commercial harvest yield in kg/ha or total pond biomass is strictly unsupported (0% total yield labels in dataset).</li>
-                <li><strong>Zero Automated Actuation:</strong> All model outputs and rule-based feeding adjustments are provisional decision-support aids requiring qualified human verification. No automated control commands (aerators, feeders, pumps) are executed (<code>is_automatic_control = False</code>).</li>
-            </ul>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
 
 if __name__ == "__main__" or "streamlit" in __name__:

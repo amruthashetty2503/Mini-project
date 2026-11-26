@@ -51,3 +51,8 @@ Desktop.ini
 
 # Scratch files
 scratch/
+
+# Local per-device runtime farm logs & SQLite DB
+.farm_device_id
+local_farm_logs/*
+!local_farm_logs/.gitkeep

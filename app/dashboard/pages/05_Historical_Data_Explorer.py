@@ -22,6 +22,7 @@ from app.dashboard.components.banners import (
     render_multi_week_observation_banner,
 )
 from app.dashboard.components.metric_card import render_metric_card
+from app.dashboard.components.health_badge import render_health_color_meter
 from app.core.data_manager import load_dataset, DATASET_METADATA
 
 
@@ -198,12 +199,12 @@ def _render_trajectory_chart(df: pd.DataFrame, dataset_key: str, selected_pond: 
 
 
 def render_page() -> None:
-    """Render the Historical Field Observations Explorer page."""
+    """Render the simplified farmer-friendly Pond Logs & History page."""
     inject_custom_css()
 
     render_page_header(
-        title="Historical Field Observations Explorer",
-        subtitle="Longitudinal multi-week field inspection records across monitored commercial ponds.",
+        title="Pond History & Past Logs",
+        subtitle="Look up past water quality measurements and fish weight trends for your farm ponds.",
         category_key="HISTORICAL",
     )
 
@@ -212,12 +213,12 @@ def render_page() -> None:
 
     st.markdown(
         """
-        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.9rem 1.2rem; margin-bottom: 1.25rem; font-size: 0.88rem; color: #0f172a; line-height: 1.5;">
-            <strong>📌 Field Sampling Context & Immutability Rules:</strong><br>
+        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.85rem 1.15rem; margin-bottom: 1rem; font-size: 0.85rem; color: #0f172a; line-height: 1.45;">
+            <strong>📌 Routine Pond Sampling Protocol:</strong><br>
             • <strong>Sampling Cadence:</strong> Discrete routine commercial farm visits (<strong>revisit interval: 3 to 45 days</strong>; median ~21 days).<br>
             • <strong>Measurement Window:</strong> Morning field records (<strong>06:00–08:30 AM</strong>). These are <em>NOT verified pre-dawn daily minimum DO</em>.<br>
             • <strong>Missingness Policy:</strong> Natural missing values (NaNs) are strictly preserved as recorded during physical sampling. <em>No synthetic zero-filling or smoothing is applied</em>.<br>
-            • <strong>Simulation Quarantine:</strong> Displays historical field observations from Andhra Pradesh commercial ponds only; <em>strictly segregated from synthetic simulation models</em>.
+            • <strong>Simulation Quarantine:</strong> Displays historical field observations from Andhra Pradesh commercial ponds only; <em>segregated from synthetic simulation models</em>.
         </div>
         """,
         unsafe_allow_html=True,
@@ -227,7 +228,7 @@ def render_page() -> None:
     col_sel, col_pond = st.columns([2, 1])
     with col_sel:
         selected_key = st.selectbox(
-            "Select Field Dataset to Inspect:",
+            "Select Records Category to View:",
             options=list(AVAILABLE_DATASETS.keys()),
             format_func=lambda k: f"{AVAILABLE_DATASETS[k]} ({k})",
             index=0,
@@ -251,7 +252,7 @@ def render_page() -> None:
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         render_metric_card(
-            title="Total Inspections",
+            title="Total Past Records",
             value=f"{total_records:,}",
             subtitle=f"{meta.get('title', selected_key)}",
             benchmark_ref="Cleaned Field Data v2",
@@ -265,16 +266,16 @@ def render_page() -> None:
         )
     with c3:
         render_metric_card(
-            title="Overall Missingness",
-            value=f"{na_pct:.1f}%",
+            title="Data Completeness",
+            value=f"{100 - na_pct:.1f}%",
             subtitle="Preserved natural NaNs",
             benchmark_ref="Zero Silent Zero-Filling",
         )
     with c4:
         render_metric_card(
-            title="Data Nature",
+            title="Sampling Type",
             value="Field Logs",
-            subtitle="Irregular multi-week visits",
+            subtitle="Routine farm visits",
             benchmark_ref="3 to 45 Day Revisits",
         )
 
@@ -282,23 +283,47 @@ def render_page() -> None:
     with col_pond:
         if "pond_id" in df.columns:
             all_ponds = sorted(list(df["pond_id"].dropna().unique()))
-            pond_choice = st.selectbox("Select Pond ID for Trajectory:", options=["All Ponds"] + all_ponds, index=0)
+            pond_choice = st.selectbox("Filter by Specific Pond:", options=["All Ponds"] + all_ponds, index=0)
         else:
             pond_choice = "All Ponds"
 
-    st.subheader(f"Longitudinal Trajectory: {AVAILABLE_DATASETS[selected_key]}")
+    st.markdown("<br>", unsafe_allow_html=True)
+    # Color health summary from filtered historical data
+    hist_sub = df if pond_choice == "All Ponds" or "pond_id" not in df.columns else df[df["pond_id"] == pond_choice]
+    med_do = float(hist_sub["DO (mg/L)"].median()) if "DO (mg/L)" in hist_sub.columns and hist_sub["DO (mg/L)"].notna().any() else (
+        float(hist_sub["dissolved_oxygen_mg_l"].median()) if "dissolved_oxygen_mg_l" in hist_sub.columns and hist_sub["dissolved_oxygen_mg_l"].notna().any() else None
+    )
+    med_nh3 = float(hist_sub["primary_calculated_nh3_mg_l"].median()) if "primary_calculated_nh3_mg_l" in hist_sub.columns and hist_sub["primary_calculated_nh3_mg_l"].notna().any() else None
+    med_ph = float(hist_sub["pH"].median()) if "pH" in hist_sub.columns and hist_sub["pH"].notna().any() else (
+        float(hist_sub["ph"].median()) if "ph" in hist_sub.columns and hist_sub["ph"].notna().any() else None
+    )
+    med_temp = float(hist_sub["Temp (in °C)"].median()) if "Temp (in °C)" in hist_sub.columns and hist_sub["Temp (in °C)"].notna().any() else (
+        float(hist_sub["temp_c"].median()) if "temp_c" in hist_sub.columns and hist_sub["temp_c"].notna().any() else None
+    )
+    if any(v is not None for v in (med_do, med_nh3, med_ph, med_temp)):
+        render_health_color_meter(
+            do_mg_l=med_do,
+            nh3_mg_l=med_nh3,
+            ph=med_ph,
+            temp_c=med_temp,
+            title=f"🎨 Historical Water & Fish Health Color ({pond_choice})",
+        )
+        st.markdown("<br>", unsafe_allow_html=True)
+
+    st.subheader(f"📈 History & Trends: {AVAILABLE_DATASETS[selected_key]}")
     _render_trajectory_chart(df, selected_key, pond_choice)
 
-    # Missingness Profile Table
-    st.subheader("Empirical Missingness & Parameter Distribution")
-    st.caption("Detailed column-wise inventory showing true sampling missingness (NaNs preserved).")
-    _render_missingness_summary(df)
+    # Clean Expander for Raw Tables and Missingness
+    with st.expander("🔍 View Raw Inspection Data Table & Column Details", expanded=False):
+        st.markdown("#### Inspection Records Table")
+        st.caption(f"Showing up to 100 records for inspection review (Total: {len(df):,} rows).")
+        display_df = df if pond_choice == "All Ponds" or "pond_id" not in df.columns else df[df["pond_id"] == pond_choice]
+        st.dataframe(display_df.head(100), use_container_width=True)
 
-    # Filterable Data Table Preview
-    st.subheader("Field Inspection Records Preview")
-    st.caption(f"Showing up to 100 records for inspection review (Total: {len(df):,} rows).")
-    display_df = df if pond_choice == "All Ponds" or "pond_id" not in df.columns else df[df["pond_id"] == pond_choice]
-    st.dataframe(display_df.head(100), use_container_width=True)
+        st.markdown("---")
+        st.markdown("#### Column-wise Missingness & Statistics")
+        st.caption("Detailed column-wise inventory showing true sampling missingness (NaNs preserved).")
+        _render_missingness_summary(df)
 
 
 if __name__ == "__main__" or "streamlit" in __name__:

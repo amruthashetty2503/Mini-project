@@ -17,12 +17,12 @@ def render_registry_status_bar(registry: Any) -> None:
 
     st.markdown(
         f"""
-        <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-weight: 600; font-size: 0.85rem; color: #0c2340;">
+        <div style="background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1rem; box-sizing: border-box; width: 100%; max-width: 100%;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; width: 100%;">
+                <span style="font-weight: 600; font-size: 0.85rem; color: #0c2340; overflow-wrap: break-word;">
                     Model Registry Status: <span style="color: {status_color}; font-weight: 700;">{status}</span> ({ready_count}/{total_count} models operational)
                 </span>
-                <span style="font-size: 0.75rem; color: #1e293b; font-weight: 500;">
+                <span style="font-size: 0.75rem; color: #1e293b; font-weight: 500; overflow-wrap: break-word;">
                     Read-only artifacts • Zero runtime retraining
                 </span>
             </div>

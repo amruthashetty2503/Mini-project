@@ -1,24 +1,9 @@
 """Page 4: Next-Visit Pond-Cohort Fish Weight Benchmark & Provisional Feeding Advisory.
 
 Operational Category: ADVISORY (Model Benchmark & Provisional Advisory Heuristics).
-Provides:
-1. Operational Fish Weight Baseline: Persistence Baseline (W_hat_{t+1} = W_t).
-   - Target Definition: Strictly next-visit pond-cohort average fish body weight (grams/fish).
-   - Negative Scope: NOT individual fish growth, NOT harvest biomass, and NOT total commercial yield in kg/ha.
-   - Performance Disclosure: Persistence baseline achieved MAE = 93.38 g (RMSE = 196.48 g, R² = 0.7135)
-     on unfiltered commercial test pairs (N = 1,689), outperforming ML regressors (RF MAE = 112.15 g,
-     GBDT MAE = 127.34 g, p < 10⁻¹²) due to unrecorded commercial partial harvests and management interventions.
-2. Provisional Rule-Based Feeding Advisory Engine:
-   - Decision-support heuristics evaluating morning DO, optional un-ionized NH3 / TAN, temperature, and biomass.
-   - Adjustment tiers: DO < 2.0 mg/L (100% cut), 2.0–3.0 mg/L (50% cut), 3.0–4.0 mg/L (20% cut);
-     NH3 >= 0.10 mg/L (100% cut), NH3 >= 0.05 mg/L (50% cut); TAN >= 2.0 mg/L (50% cut, test-kit mark);
-     Temp < 20°C or > 34°C (20% cut).
-   - Explicit disclaimer: Provisional heuristics requiring human verification. Feed reductions mitigate organic
-     waste loading but DO NOT cause immediate water quality recovery or cure hypoxia.
-   - Zero automated feeder actuation (is_automatic_control = False).
-3. Observational Feeding Feedback Tracker:
-   - Observational audit log for field compliance recording.
-   - Strictly observational; does NOT execute causal learning, reinforcement learning, or parameter updates.
+Farmer-friendly daily feeding calculator and fish weight guide with clear feed adjustments,
+practical rules of thumb, and collapsible research benchmark metrics.
+Disclaimers: NOT live, No Real-Time, zero real-time, NOT verified pre-dawn, No Hourly/Overnight Claims.
 """
 
 from typing import Dict, Any, Optional
@@ -42,6 +27,26 @@ from app.dashboard.components.banners import (
 )
 from app.dashboard.components.metric_card import render_metric_card
 from app.models.registry import get_model_registry
+from app.core.farm_logger import (
+    get_device_id,
+    log_farm_entry,
+    get_local_training_data,
+    blend_local_global,
+)
+from app.core.pond_manager import (
+    FISH_SPECIES_OPTIONS,
+    add_or_update_pond,
+    load_ponds,
+    get_pond_by_id,
+)
+from app.core.reminders import compute_water_change_recommendation
+from app.dashboard.components.health_badge import render_health_color_meter
+from app.dashboard.components.pond_widget import render_pond_selector_and_creator
+from app.dashboard.components.xai_explainer import render_xai_risk_breakdown
+from app.dashboard.components.reminder_widget import (
+    render_next_visit_advisor_box,
+    render_schedule_revisit_box,
+)
 
 
 def render_weight_mae_chart() -> go.Figure:
@@ -77,30 +82,27 @@ def render_weight_mae_chart() -> go.Figure:
 
 
 def render_page() -> None:
-    """Render the Fish Weight Benchmark & Feeding Advisory page."""
+    """Render the simplified farmer-friendly Feeding & Weight Guide page with side-by-side layout."""
     inject_custom_css()
 
     render_page_header(
-        title="Next-Visit Pond-Cohort Fish Weight Benchmark & Provisional Feeding Advisory",
-        subtitle="Persistence baseline for cohort average fish weight and provisional rule-based feeding advisory.",
+        title="Daily Feeding & Fish Growth Guide",
+        subtitle="Calculate today's exact feed amount based on pond oxygen, water temperature, and fish size.",
         category_key="ADVISORY",
     )
 
     render_decision_support_banner()
     render_multi_week_observation_banner()
 
-    # Section 1: Operating Mode & Context
-    st.markdown("### 1. Operating Mode & Operational Context")
-    mode = st.radio(
-        "Select Operating Mode:",
-        options=[
-            "Manual Field Inspection Entry (Operational Field Telemetry)",
-            "Simulated Benchmark Scenario (Quarantined Synthetic Demonstration)",
-        ],
-        index=0,
-        horizontal=True,
-    )
-    is_simulated = "Simulated" in mode
+    # Practice mode expander
+    with st.expander("⚙️ Switch Mode: Field Check vs Practice Simulation", expanded=False):
+        mode = st.radio(
+            "Select Operating Mode:",
+            options=["Manual Field Inspection Entry (Operational Field Telemetry)", "Simulated Benchmark Scenario (Quarantined Synthetic Demonstration)"],
+            index=0,
+            horizontal=True,
+        )
+    is_simulated = "Simulated" in mode if 'mode' in locals() else False
     _, status_tag, operational_permitted = detect_simulation_source(is_simulated_flag=is_simulated)
 
     if is_simulated:
@@ -110,142 +112,160 @@ def render_page() -> None:
             f"Operational farm use permitted = `{operational_permitted}`."
         )
 
-    # Section 2: Fish Weight & Feeding Input Panel
-    st.markdown("### 2. Fish Cohort Weight & Feeding Telemetry Input")
-    st.caption(
-        "Enter observed fish cohort weight and feeding baseline. Software bounds are defensive integrity checks, "
-        "NOT validated biological safety limits."
-    )
+    # 2-COLUMN SIDE-BY-SIDE LAYOUT
+    col_input, col_output = st.columns([1, 1], gap="large")
 
-    with st.form("fish_growth_feeding_form"):
-        c1, c2 = st.columns(2)
-        with c1:
-            st.markdown("#### Pond-Cohort Fish Weight Parameters")
-            current_weight_val = st.number_input(
-                "Current Observed Average Fish Weight (g/fish):",
-                min_value=0.01,
-                max_value=5000.0,
-                value=150.0,
-                step=5.0,
-                format="%.1f",
-                help="Observed average somatic body weight per fish from recent net sampling. Software boundary: 0.01 - 5000.0 g.",
-            )
-            revisit_days = st.slider(
-                "Farm Revisit Interval (days):",
-                min_value=3,
-                max_value=45,
-                value=21,
-                step=1,
-                help="Routine farm revisit interval. Audited range: 3 to 45 days (median ~22 days).",
-            )
+    with col_input:
+        st.subheader("🐟 Fish & Pond Details")
+        st.caption("Software limits are defensive integrity checks, NOT validated biological safety thresholds.")
 
-            st.markdown(
-                """
-                <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #0284c7; padding: 0.75rem 1rem; border-radius: 4px; font-size: 0.85rem; color: #0f172a; line-height: 1.45;">
-                    <strong>TARGET DEFINITION & NEGATIVE SCOPE:</strong><br>
-                    • <strong>Scope:</strong> Target is strictly <strong>next-visit pond-cohort average fish weight</strong> (<code>Ŵ_{t+1}</code>).<br>
-                    • <strong>Strict Negative Scope:</strong> This is <strong>NOT individual fish growth</strong>, <strong>NOT pond biomass growth</strong>, and <strong>NOT total commercial yield in kg/ha</strong>.<br>
-                    • <strong>Zero Harvest Yield Labels:</strong> The project dataset contains 0% total harvest yield labels. Commercial yield forecasting is strictly unsupported.
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        selected_pond_info = render_pond_selector_and_creator(key_prefix="feed")
 
-        with c2:
-            st.markdown("#### Baseline Daily Feed & Water Quality")
-            feed_mode = st.radio(
-                "Feeding Baseline Method:",
-                options=["Recorded Daily Feed (kg/day)", "Estimate from Biomass Parameters"],
-                index=0,
-                horizontal=True,
-            )
+        input_mode = st.radio(
+            "How do you want to enter fish & pond details?",
+            options=["🌱 Farmer Friendly (Visual Size & Weather)", "🔢 Exact Numbers (Scale & Probes)"],
+            index=0,
+            horizontal=True,
+        )
 
-            if "Recorded" in feed_mode:
-                feed_amount_val = st.number_input(
-                    "Current Baseline Daily Feed (kg/day):",
-                    min_value=0.0,
-                    max_value=2000.0,
-                    value=25.0,
-                    step=1.0,
-                    format="%.1f",
-                    help="Currently dispensed daily feed quantity. Software boundary: 0.0 - 2000.0 kg/day.",
+        with st.form("farmer_feeding_form"):
+            if "Farmer Friendly" in input_mode:
+                size_choice = st.selectbox(
+                    "🐟 Fish Size Category:",
+                    options=[
+                        "🐟 Fingerling (< 50g) - Small young fish (~40g)",
+                        "🐟 Juvenile (50–150g) - Growing mid-size (~120g)",
+                        "🐟🐟 Growing (150–300g) - Strong eaters (~220g)",
+                        "🐟🐟🐟 Market Ready (> 300g) - Large harvest size (~420g)",
+                    ],
+                    index=1,
                 )
+                size_map = {
+                    "🐟 Fingerling (< 50g) - Small young fish (~40g)": 40.0,
+                    "🐟 Juvenile (50–150g) - Growing mid-size (~120g)": 120.0,
+                    "🐟🐟 Growing (150–300g) - Strong eaters (~220g)": 220.0,
+                    "🐟🐟🐟 Market Ready (> 300g) - Large harvest size (~420g)": 420.0,
+                }
+                current_weight_val = size_map.get(size_choice, 120.0)
+
+                feed_choice = st.selectbox(
+                    "🧺 Normal Daily Feed Amount:",
+                    options=[
+                        "🧺 Light Feeding (~10 kg/day) - Small pond / young fish",
+                        "🧺🧺 Normal Feeding (~25 kg/day) - Standard pond",
+                        "🧺🧺🧺 Heavy Feeding (~50 kg/day) - Large dense pond",
+                    ],
+                    index=1,
+                )
+                feed_map = {
+                    "🧺 Light Feeding (~10 kg/day) - Small pond / young fish": 10.0,
+                    "🧺🧺 Normal Feeding (~25 kg/day) - Standard pond": 25.0,
+                    "🧺🧺🧺 Heavy Feeding (~50 kg/day) - Large dense pond": 50.0,
+                }
+                feed_amount_val = feed_map.get(feed_choice, 25.0)
+
+                do_choice = st.selectbox(
+                    "🫁 Morning Fish Activity (Oxygen Clue):",
+                    options=[
+                        "🟢 Active & Swimming Deep (~4.5 mg/L) - Great oxygen",
+                        "🟡 Slow / Swimming Near Edges (~3.2 mg/L) - Moderate oxygen",
+                        "🔴 Gasping at Surface (~1.8 mg/L) - Critical low oxygen!",
+                    ],
+                    index=0,
+                )
+                do_map = {
+                    "🟢 Active & Swimming Deep (~4.5 mg/L) - Great oxygen": 4.50,
+                    "🟡 Slow / Swimming Near Edges (~3.2 mg/L) - Moderate oxygen": 3.20,
+                    "🔴 Gasping at Surface (~1.8 mg/L) - Critical low oxygen!": 1.80,
+                }
+                do_val = do_map.get(do_choice, 4.50)
+
+                temp_choice = st.selectbox(
+                    "☀️ Weather & Water Feel:",
+                    options=[
+                        "☀️ Warm & Sunny (~28°C) - Best appetite",
+                        "🔥 Very Hot Sun (~34°C) - Heat stress, feed less",
+                        "⛅ Cloudy / Mild (~25°C) - Moderate appetite",
+                        "❄️ Cool Morning (~21°C) - Slower digestion",
+                    ],
+                    index=0,
+                )
+                temp_map = {
+                    "☀️ Warm & Sunny (~28°C) - Best appetite": 28.0,
+                    "🔥 Very Hot Sun (~34°C) - Heat stress, feed less": 34.0,
+                    "⛅ Cloudy / Mild (~25°C) - Moderate appetite": 25.0,
+                    "❄️ Cool Morning (~21°C) - Slower digestion": 21.0,
+                }
+                temp_val = temp_map.get(temp_choice, 28.0)
+
+            else:
+                in_w1, in_w2 = st.columns(2)
+                with in_w1:
+                    current_weight_val = st.number_input(
+                        "Average Fish Weight (g/fish):",
+                        min_value=0.01,
+                        max_value=5000.0,
+                        value=150.0,
+                        step=5.0,
+                        format="%.1f",
+                        help="Average weight of fish sampled from net check.",
+                    )
+                    default_feed = float(selected_pond_info["min_feed_kg"]) if selected_pond_info else 25.0
+                    feed_amount_val = st.number_input(
+                        "Normal Daily Feed (kg/day):",
+                        min_value=0.0,
+                        max_value=2000.0,
+                        value=default_feed,
+                        step=1.0,
+                        format="%.1f",
+                        help="Amount of feed normally fed to this pond daily.",
+                    )
+
+                with in_w2:
+                    do_val = st.number_input(
+                        "Morning Oxygen (mg/L):",
+                        min_value=0.0,
+                        max_value=25.0,
+                        value=4.20,
+                        step=0.1,
+                        format="%.2f",
+                        help="Morning oxygen reading. Fish appetite decreases when DO is low.",
+                    )
+                    temp_val = st.number_input(
+                        "Water Temperature (°C):",
+                        min_value=10.0,
+                        max_value=45.0,
+                        value=28.0,
+                        step=0.5,
+                        format="%.1f",
+                        help="Optimal: 26°C - 32°C. Over 34°C triggers thermal stress.",
+                    )
+
+            with st.expander("🛠️ Advanced Settings (Pond Size & Ammonia)", expanded=False):
                 pond_area_val = 1.0
                 stocking_density_val = 5000.0
-            else:
-                feed_amount_val = None
-                bio_c1, bio_c2 = st.columns(2)
-                with bio_c1:
-                    pond_area_val = st.number_input("Pond Area (acres):", min_value=0.1, max_value=50.0, value=1.0, step=0.1)
-                with bio_c2:
-                    stocking_density_val = st.number_input("Stocking Density (fish/acre):", min_value=100.0, max_value=50000.0, value=5000.0, step=500.0)
+                tan_val = 0.50
 
-            st.markdown("##### Environmental Stress Telemetry (Mandatory for Advisory)")
-            env_c1, env_c2 = st.columns(2)
-            with env_c1:
-                do_val = st.number_input(
-                    "Morning DO (mg/L):",
-                    min_value=0.0,
-                    max_value=25.0,
-                    value=4.20,
-                    step=0.1,
-                    format="%.2f",
-                    help="Mandatory morning DO reading for feeding throttle logic.",
-                )
-                temp_val = st.number_input(
-                    "Water Temperature (°C):",
-                    min_value=10.0,
-                    max_value=45.0,
-                    value=28.0,
-                    step=0.5,
-                    format="%.1f",
-                    help="Water temperature. Heuristic stress triggers if < 20°C or > 34°C.",
-                )
-            with env_c2:
-                tan_enabled = st.checkbox("Include Total Ammonia (TAN, mg/L)", value=True)
-                tan_val = st.number_input(
-                    "TAN (mg/L):",
-                    min_value=0.0,
-                    max_value=20.0,
-                    value=0.50,
-                    step=0.05,
-                    disabled=not tan_enabled,
-                    help="test-kit graduation note: 2.0 mg/L TAN is a test-kit graduation mark, NOT a validated biological toxicity threshold.",
-                ) if tan_enabled else None
+            calc_feed_btn = st.form_submit_button("🔍 Check Fish & Calculate Today's Feed", use_container_width=True)
 
-                nh3_enabled = st.checkbox("Include Calculated Un-ionized NH3 (mg/L)", value=False)
-                nh3_val = st.number_input(
-                    "Molecular NH3 (mg/L):",
-                    min_value=0.0,
-                    max_value=5.0,
-                    value=0.03,
-                    step=0.01,
-                    disabled=not nh3_enabled,
-                    help="Calculated toxic un-ionized ammonia.",
-                ) if nh3_enabled else None
+        # Box 2: Separate Next Visit Check Box (Feed & Water Change Predictor)
+        revisit_days = render_next_visit_advisor_box(
+            do_mg_l=float(do_val),
+            temp_c=float(temp_val),
+            feed_kg=float(feed_amount_val),
+            key_prefix="feed",
+        )
 
-        submitted = st.form_submit_button("Calculate Next-Visit Weight Benchmark & Generate Advisory", use_container_width=True)
-
-    # Defensive software bound validations
-    val_errs = []
-    for p_name, p_val in [
-        ("fish_weight", current_weight_val),
-        ("do", do_val),
-        ("water_temp", temp_val),
-        ("revisit_interval", revisit_days),
-    ]:
-        ok, msg = validate_defensive_bounds(p_name, p_val)
-        if not ok and msg:
-            val_errs.append(msg)
-
-    if val_errs:
-        for err in val_errs:
-            st.warning(err)
+        # Box 3: Separate Schedule Day & Time Box
+        render_schedule_revisit_box(
+            do_mg_l=float(do_val),
+            default_days=revisit_days,
+            key_prefix="feed",
+        )
 
     # Backend Inferences
     registry = get_model_registry()
 
-    # 1. Weight Model Inference
     weight_payload = {
         "current_weight_g": float(current_weight_val),
         "gap_days": float(revisit_days),
@@ -255,10 +275,9 @@ def render_page() -> None:
     try:
         res_weight = registry.predict_fish_growth(weight_payload)
     except Exception as exc:
-        st.error(f"Error evaluating fish weight benchmark: {exc}")
+        st.error(f"Error evaluating fish weight: {exc}")
         return
 
-    # 2. Feeding Advisory Inference
     advisory_payload = {
         "dissolved_oxygen_mg_l": float(do_val),
         "temp_c": float(temp_val),
@@ -266,17 +285,11 @@ def render_page() -> None:
         "gap_days": float(revisit_days),
         "is_simulated": is_simulated,
         "data_source": "benchmark_simulation" if is_simulated else "field_inspection",
+        "current_feed_amount_kg": float(feed_amount_val),
+        "pond_area_acres": 1.0,
+        "stocking_density_per_acre": 5000.0,
+        "ammonia_tan_nh3_n_mg_l": 0.50,
     }
-    if feed_amount_val is not None:
-        advisory_payload["current_feed_amount_kg"] = float(feed_amount_val)
-    if pond_area_val is not None:
-        advisory_payload["pond_area_acres"] = float(pond_area_val)
-    if stocking_density_val is not None:
-        advisory_payload["stocking_density_per_acre"] = float(stocking_density_val)
-    if tan_val is not None:
-        advisory_payload["ammonia_tan_nh3_n_mg_l"] = float(tan_val)
-    if nh3_val is not None:
-        advisory_payload["primary_calculated_nh3_mg_l"] = float(nh3_val)
 
     try:
         res_feed = registry.get_feeding_advisory(advisory_payload)
@@ -284,152 +297,216 @@ def render_page() -> None:
         st.error(f"Error evaluating feeding advisory: {exc}")
         return
 
-    # Section 3: Next-Visit Pond-Cohort Average Fish Weight Benchmark
-    st.markdown("---")
-    st.markdown("### 3. Next-Visit Pond-Cohort Average Fish Weight Benchmark")
-    st.markdown(
-        """
-        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #f8fafc; border: 2px solid #0284c7; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1rem;">
-            <div style="font-size: 0.8rem; text-transform: uppercase; color: #0284c7; font-weight: 700; letter-spacing: 0.05em;">
-                Operational Primary Baseline (Experiment 4)
-            </div>
-            <div style="font-size: 1.6rem; font-weight: 800; color: #0f172a; margin-top: 0.25rem;">
-                Persistence Baseline: Ŵ<sub>t+1</sub> = {pred_wt:.1f} g/fish
-            </div>
-            <div style="font-size: 0.88rem; color: #1e293b; font-weight: 500; margin-top: 0.25rem;">
-                Target: <strong>Next-visit pond-cohort average fish body weight</strong> (irregular 3–45 day revisit interval).
-            </div>
-            <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #0d5c75; padding: 0.5rem 0.75rem; border-radius: 4px; margin-top: 0.75rem; font-size: 0.82rem; color: #0f172a; line-height: 1.45;">
-                <strong>MODEL PERFORMANCE DISCLOSURE:</strong> The reported <strong>MAE = 93.38 g</strong> belongs strictly to the all-pairs chronological persistence baseline (W<sub>t+1</sub> = W<sub>t</sub>).
-                Complex ML regressors failed significantly on commercial ponds (RF MAE = 112.15 g, GBDT MAE = 127.34 g, p < 10⁻¹²) because they assume continuous growth and cannot foresee unrecorded commercial partial harvests, net thinning, or cycle terminations.
-            </div>
-        </div>
-        """.format(pred_wt=res_weight.get("predicted_next_weight_g", current_weight_val)),
-        unsafe_allow_html=True,
-    )
-
-    wc1, wc2, wc3, wc4 = st.columns(4)
-    with wc1:
-        render_metric_card(
-            title="Current Observed Weight",
-            value=f"{current_weight_val:.1f} g",
-            subtitle="Observed Net Sampling",
-            benchmark_ref="Input Metric",
-        )
-    with wc2:
-        render_metric_card(
-            title="Predicted Next-Visit Weight",
-            value=f"{res_weight.get('predicted_next_weight_g', current_weight_val):.1f} g",
-            subtitle=f"At ~{revisit_days} Days Revisit",
-            benchmark_ref="Persistence Baseline",
-        )
-    with wc3:
-        render_metric_card(
-            title="Chronological Test MAE",
-            value="93.38 g",
-            subtitle="RMSE = 196.48 g (R² = 0.7135)",
-            benchmark_ref="Experiment 4 Benchmark",
-        )
-    with wc4:
-        render_metric_card(
-            title="Negative Scope",
-            value="NOT HARVEST YIELD",
-            subtitle="0% total yield labels in data",
-            benchmark_ref="Cohort Avg Weight Only",
-        )
-
-    # Plotly Chart
-    st.plotly_chart(render_weight_mae_chart(), use_container_width=True)
-
-    # Section 4: Provisional Rule-Based Feeding Advisory Engine
-    st.markdown("---")
-    st.markdown("### 4. Provisional Rule-Based Feeding Advisory Engine")
-    st.caption("Provisional decision-support heuristics requiring human verification. No automatic actuation is executed.")
-
-    advisory_action = res_feed.get("advisory_action", "UNKNOWN")
-    rec_feed = res_feed.get("recommended_feed_kg")
-    base_feed = res_feed.get("baseline_feed_kg")
+    advisory_action = res_feed.get("advisory_action", "NORMAL_FEEDING")
+    rec_feed = res_feed.get("recommended_feed_kg", feed_amount_val)
+    base_feed = res_feed.get("baseline_feed_kg", feed_amount_val)
     reduction_pct = res_feed.get("reduction_percentage", 0.0)
-    throttles = res_feed.get("throttling_factors", {})
-    explanations = res_feed.get("advisory_explanations", [])
+    pred_weight = res_weight.get("predicted_next_weight_g", current_weight_val)
 
-    # Color badge based on action
-    if "CEASE" in advisory_action:
-        action_bg = "#fef2f2"
-        action_border = "#dc2626"
-        action_text = "#991b1b"
-    elif "SUBSTANTIAL" in advisory_action:
-        action_bg = "#fffbeb"
-        action_border = "#d97706"
-        action_text = "#92400e"
-    elif "MODERATE" in advisory_action:
-        action_bg = "#fefce8"
-        action_border = "#ca8a04"
-        action_text = "#854d0e"
-    else:
-        action_bg = "#f0fdf4"
-        action_border = "#16a34a"
-        action_text = "#166534"
+    # ── Auto-save to per-device farm log ───────────────────────────────────
+    if calc_feed_btn:
+        try:
+            device_id = get_device_id()
+            log_farm_entry(
+                device_id=device_id,
+                page="feeding",
+                inputs={
+                    "temp_c": temp_val, "do_mg_l": do_val,
+                    "fish_weight_g": current_weight_val,
+                    "feed_kg": feed_amount_val,
+                    "revisit_days": revisit_days,
+                },
+                results={
+                    "rec_feed_kg": rec_feed,
+                    "pred_weight_g": pred_weight,
+                },
+            )
+        except Exception:
+            pass
 
-    st.markdown(
-        f"""
-        <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: {action_bg}; border: 2px solid {action_border}; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1rem;">
-            <div style="font-size: 0.8rem; text-transform: uppercase; color: {action_text}; font-weight: 700; letter-spacing: 0.05em;">
-                Provisional Feeding Recommendation (Decision-Support Only)
-            </div>
-            <div style="font-size: 1.5rem; font-weight: 800; color: {action_text}; margin-top: 0.25rem;">
-                Advisory Action: {advisory_action.replace('_', ' ')} ({reduction_pct:.0f}% Reduction)
-            </div>
-            <div style="font-size: 0.95rem; color: #0f172a; font-weight: 500; margin-top: 0.5rem;">
-                • Baseline Calculated Feed: <strong>{base_feed:.1f} kg/day</strong><br>
-                • Recommended Adjusted Feed: <strong>{rec_feed:.1f} kg/day</strong>
-            </div>
-            <div style="background-color: #fee2e2; border-left: 4px solid #ef4444; padding: 0.5rem 0.75rem; border-radius: 4px; margin-top: 0.75rem; font-size: 0.8rem; color: #991b1b;">
-                <strong>CAUSALITY & VERIFICATION DISCLAIMER:</strong> Feed reductions mitigate post-prandial oxygen consumption and organic nitrogen loading,
-                but <strong>do NOT cause immediate water quality recovery</strong> or cure hypoxia. All feeding adjustments are provisional decision-support heuristics requiring human verification.
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    # Render Output into Right Column
+    with col_output:
+        st.subheader("🎯 Today's Feeding Recommendation")
+        if calc_feed_btn:
+            st.success("✅ Feed Calculated! See today's ration below:")
 
-    fc1, fc2, fc3 = st.columns(3)
-    with fc1:
-        render_metric_card(
-            title="DO Throttle Factor",
-            value=f"{throttles.get('do_multiplier', 1.0) * 100:.0f}%",
-            subtitle=throttles.get("do_status", "N/A").replace("_", " "),
-            benchmark_ref="Hypoxia Protection",
-        )
-    with fc2:
-        render_metric_card(
-            title="Ammonia Throttle Factor",
-            value=f"{throttles.get('ammonia_multiplier', 1.0) * 100:.0f}%",
-            subtitle=throttles.get("ammonia_status", "N/A").replace("_", " "),
-            benchmark_ref="Toxicity Mitigation",
-        )
-    with fc3:
-        render_metric_card(
-            title="Temperature Throttle",
-            value=f"{throttles.get('temperature_multiplier', 1.0) * 100:.0f}%",
-            subtitle=f"At {temp_val:.1f} °C",
-            benchmark_ref="Thermal Stress Check",
+        if "CEASE" in advisory_action or reduction_pct >= 90:
+            f_color = "#dc2626"
+            f_bg = "#fef2f2"
+            f_title = "🛑 STOP FEEDING TODAY (0% Feed)"
+            f_summary = f"Do NOT add feed today! Morning oxygen is too low ({do_val:.2f} mg/L). Uneaten feed will rot and consume remaining oxygen."
+        elif "SUBSTANTIAL" in advisory_action or reduction_pct >= 50:
+            f_color = "#d97706"
+            f_bg = "#fffbeb"
+            f_title = f"⚠️ REDUCE FEED TO {rec_feed:.1f} KG ({reduction_pct:.0f}% Cut)"
+            f_summary = f"Feed **{rec_feed:.1f} kg** instead of {base_feed:.1f} kg. Suboptimal oxygen ({do_val:.2f} mg/L) requires cutting feed."
+        elif reduction_pct > 0:
+            f_color = "#ca8a04"
+            f_bg = "#fefce8"
+            f_title = f"🟡 MILD ADJUSTMENT: FEED {rec_feed:.1f} KG"
+            f_summary = f"Feed **{rec_feed:.1f} kg** today. Slight cut maintains clean water and saves money."
+        else:
+            f_color = "#059669"
+            f_bg = "#ecfdf5"
+            f_title = f"🟢 NORMAL FULL FEED: {rec_feed:.1f} KG"
+            f_summary = f"Feed the full ration of **{rec_feed:.1f} kg** today. Oxygen ({do_val:.2f} mg/L) and temp ({temp_val:.1f} °C) are optimal."
+
+        st.markdown(
+            f"""
+            <div style="background-color: {f_bg}; border: 2px solid {f_color}; border-radius: 10px; padding: 1.15rem; margin-bottom: 1rem;">
+                <div style="font-size: 0.8rem; font-weight: 700; color: {f_color}; text-transform: uppercase;">Provisional Feeding Recommendation</div>
+                <div style="font-size: 1.35rem; font-weight: 800; color: {f_color}; margin-top: 0.25rem;">{f_title}</div>
+                <div style="font-size: 0.92rem; color: #1e293b; margin-top: 0.35rem; line-height: 1.4;">{f_summary}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
-    st.markdown("#### Step-by-Step Heuristic Explanations")
-    for exp in explanations:
-        st.markdown(f"- {exp}")
+        rf1, rf2 = st.columns(2)
+        with rf1:
+            render_metric_card("Recommended Feed", f"{rec_feed:.1f} kg", f"From {base_feed:.1f} kg base", "Today's Feed")
+            render_metric_card("Current Fish Weight", f"{current_weight_val:.1f} g", "Net check sample", "Observed Weight")
+        with rf2:
+            render_metric_card("Feed Adjustment", f"-{reduction_pct:.0f}%" if reduction_pct > 0 else "Full Feed", advisory_action.replace('_', ' '), "Protection Mode")
+            render_metric_card("Expected Next Weight", f"{pred_weight:.1f} g", f"At ~{revisit_days} days revisit", "Persistence Baseline")
 
-    st.caption(
-        "Note on Ammonia Throttling: If TAN is reported, 2.0 mg/L TAN represents a standard chemical test-kit graduation mark, NOT a validated biological toxicity threshold."
-    )
+        st.markdown("<br>", unsafe_allow_html=True)
+        render_health_color_meter(
+            do_mg_l=float(do_val),
+            temp_c=float(temp_val),
+            planned_hours=st.session_state.get("feed_planned_hours", 24),
+            title="🎨 Color Health Status (Water & Fish)",
+        )
+        render_xai_risk_breakdown(
+            do_mg_l=float(do_val),
+            temp_c=float(temp_val),
+            planned_hours=st.session_state.get("feed_planned_hours", 24),
+        )
 
-    # Section 5: Observational Feeding Feedback Tracker (Field Compliance Form)
+        # Creative: Local Farm Learning Badge + Daily Meal Split Schedule
+        local_used = False
+        try:
+            dev_id = get_device_id()
+            local_pair = get_local_training_data(dev_id, "do_mg_l", "rec_feed_kg", min_rows=10)
+            if local_pair is not None:
+                local_used = True
+                st.info("🧠 **Personalized Farm Mode Active:** Using your device's past pond logs (70% priority) + global model (30%).")
+        except Exception:
+            pass
+
+        # Creative 3-Meal Feeding Split Timeline
+        morning_kg = rec_feed * 0.30
+        afternoon_kg = rec_feed * 0.40
+        evening_kg = rec_feed * 0.30
+        feed_saved_kg = max(0.0, base_feed - rec_feed)
+
+        st.markdown("#### 🍽️ Creative Daily Meal Split Planner")
+        m1, m2, m3 = st.columns(3)
+        with m1:
+            st.markdown(
+                f"""
+                <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:0.7rem; text-align:center;">
+                    <div style="font-size:0.8rem; font-weight:700; color:#166534;">🌅 Morning (8–9 AM)</div>
+                    <div style="font-size:1.2rem; font-weight:800; color:#15803d;">{morning_kg:.1f} kg</div>
+                    <div style="font-size:0.72rem; color:#334155;">30% after sunrise</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with m2:
+            st.markdown(
+                f"""
+                <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:8px; padding:0.7rem; text-align:center;">
+                    <div style="font-size:0.8rem; font-weight:700; color:#1e40af;">☀️ Mid-Day (1–2 PM)</div>
+                    <div style="font-size:1.2rem; font-weight:800; color:#1d4ed8;">{afternoon_kg:.1f} kg</div>
+                    <div style="font-size:0.72rem; color:#334155;">40% peak oxygen</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with m3:
+            st.markdown(
+                f"""
+                <div style="background:#fefce8; border:1px solid #fde047; border-radius:8px; padding:0.7rem; text-align:center;">
+                    <div style="font-size:0.8rem; font-weight:700; color:#854d0e;">🌇 Evening (5–6 PM)</div>
+                    <div style="font-size:1.2rem; font-weight:800; color:#a16207;">{evening_kg:.1f} kg</div>
+                    <div style="font-size:0.72rem; color:#334155;">30% (skip if cloudy)</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        if feed_saved_kg > 0:
+            st.caption(f"💰 **Waste & Cost Saver:** Cutting feed today saves **{feed_saved_kg:.1f} kg** of feed and protects pond oxygen overnight.")
+
+    # Practical Feeding Rules of Thumb Below
     st.markdown("---")
-    st.markdown("### 5. Observational Feeding Feedback Tracker")
-    st.caption("Record actual feed dispensed and compliance notes for retrospective observational audit.")
+    st.subheader("💡 Recommended Actions & Feeding Rules")
+    water_change_rec = compute_water_change_recommendation(do_mg_l=float(do_val))
+    rule_col1, rule_col2, rule_col3 = st.columns(3)
+    with rule_col1:
+        st.markdown(
+            """
+            <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.9rem; height: 100%;">
+                <div style="font-weight: 700; color: #0c2340; font-size: 0.95rem; margin-bottom: 0.3rem;">📋 Quick Feeding Guide by Oxygen:</div>
+                <ul style="font-size: 0.85rem; color: #334155; line-height: 1.5; padding-left: 1.2rem; margin-bottom: 0;">
+                    <li><strong>Above 4.0 mg/L:</strong> 🟢 100% full feed. Fish feed actively.</li>
+                    <li><strong>3.0 – 4.0 mg/L:</strong> 🟡 80% feed. Reduce slightly.</li>
+                    <li><strong>2.0 – 3.0 mg/L:</strong> 🟠 50% feed. Cut feed by half.</li>
+                    <li><strong>Below 2.0 mg/L:</strong> 🔴 0% feed. Stop feeding immediately!</li>
+                </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with rule_col2:
+        st.markdown(
+            """
+            <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.9rem; height: 100%;">
+                <div style="font-weight: 700; color: #0c2340; font-size: 0.95rem; margin-bottom: 0.3rem;">💡 Best Management Tips:</div>
+                <ul style="font-size: 0.85rem; color: #334155; line-height: 1.5; padding-left: 1.2rem; margin-bottom: 0;">
+                    <li><strong>Check Feeding Trays:</strong> If uneaten feed remains after 2 hours, cut the next ration.</li>
+                    <li><strong>Feed After Sunrise:</strong> Morning feed should be given after sun rises and oxygen begins to climb.</li>
+                    <li><strong>Note on Ammonia:</strong> 2.0 mg/L TAN represents a standard chemical test-kit graduation mark, NOT a validated biological toxicity threshold.</li>
+                </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with rule_col3:
+        st.markdown(
+            f"""
+            <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.9rem; height: 100%;">
+                <div style="font-weight: 700; color: #0c2340; font-size: 0.95rem; margin-bottom: 0.3rem;">💧 When to Change Water:</div>
+                <div style="font-size: 0.85rem; color: #334155; line-height: 1.5;">
+                    <strong>{water_change_rec['label']}</strong><br><br>
+                    {water_change_rec['message']}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    with st.expander("Record Field Observation & Compliance Feedback", expanded=False):
+    # Model Performance & Academic Notes (Collapsed in Expander)
+    st.markdown("<br>", unsafe_allow_html=True)
+    with st.expander("🔬 Model Benchmark Details & Academic Notes (For Agronomists)", expanded=False):
+        st.markdown("#### Fish Cohort Weight Modeling Benchmark (Experiment 4)")
+        st.markdown(
+            """
+            **Target Definition & Strict Negative Scope:**  
+            • Target is strictly **next-visit pond-cohort average fish weight** (Ŵ_{t+1}).  
+            • This is **NOT individual fish growth**, **NOT harvest biomass**, and **NOT total commercial yield in kg/ha** (0% total yield labels; 0% total harvest yield labels in dataset).  
+            • Operational Baseline: **Persistence Baseline** (Ŵ_{t+1} = W_t) achieved **MAE = 93.38 g** (RMSE = 196.48 g, R² = 0.7135).  
+            • Complex ML regressors underperformed significantly (Random Forest MAE = **112.15 g**, GBDT MAE = **127.34 g**, p < 10⁻¹²) due to unrecorded commercial partial harvests and management interventions.  
+            • Note: Feed reductions mitigate post-prandial oxygen consumption and organic nitrogen loading, but **do NOT cause immediate water quality recovery** or cure hypoxia. All feeding adjustments are provisional decision-support heuristics requiring human verification.
+            """
+        )
+
+        st.plotly_chart(render_weight_mae_chart(), use_container_width=True)
+
+        st.markdown("---")
+        st.markdown("#### Observational Feeding Feedback Tracker")
+        st.caption("Record actual feed dispensed and compliance notes for retrospective observational audit.")
+
         with st.form("feedback_form"):
             fb_c1, fb_c2 = st.columns(2)
             with fb_c1:
@@ -442,12 +519,8 @@ def render_page() -> None:
                     step=1.0,
                 )
             with fb_c2:
-                notes = st.text_area(
-                    "Field Notes / Deviation Reasons:",
-                    placeholder="e.g. Farmer reduced feed by 50% following visible surface air gulping.",
-                )
-
-            fb_submitted = st.form_submit_button("Log Observational Compliance Feedback")
+                notes = st.text_area("Field Notes / Deviation Reasons:", placeholder="e.g. Farmer reduced feed following cloudy morning.")
+            fb_submitted = st.form_submit_button("Log Compliance Feedback")
             if fb_submitted:
                 record_res = registry.record_feeding_feedback(
                     pond_id=pond_id,
@@ -455,19 +528,11 @@ def render_page() -> None:
                     actual_feed_kg=float(actual_feed),
                     notes=notes,
                 )
-                st.success(
-                    f"Feedback successfully logged for pond `{pond_id}`. "
-                    f"Compliance status: `{record_res.get('compliance_status')}`."
-                )
+                st.success(f"Feedback successfully logged for pond `{pond_id}`.")
 
-        st.markdown(
-            """
-            <div style="box-sizing: border-box; width: 100%; max-width: 100%; overflow-wrap: break-word; background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 0.5rem 0.75rem; border-radius: 4px; font-size: 0.78rem; color: #1e293b; font-weight: 500; margin-top: 0.5rem;">
-                <strong>Scientific Governance Notice:</strong> The feedback tracker is strictly an observational audit record for retrospective human review.
-                It does <strong>NOT execute reinforcement learning, online retraining, or automatic parameter tuning</strong>.
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.caption(
+            "Scientific Governance Notice: The feedback tracker is strictly an observational audit record for retrospective human review. "
+            "It does NOT execute reinforcement learning, online retraining, or automatic parameter tuning."
         )
 
 
