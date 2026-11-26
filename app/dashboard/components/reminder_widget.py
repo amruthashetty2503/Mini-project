@@ -493,7 +493,7 @@ def render_record_feed_and_auto_schedule_box(
     )
 
     with st.container(border=True):
-        st.markdown("#### 2️⃣ Record Today's Feed & Auto-Schedule Next Visit")
+        st.markdown("#### 3️⃣ Record Today's Feed & Schedule Next Visit")
         st.markdown(
             f"""
             <div style="background-color: {auto_plan['bg']}; border: 1.5px solid {auto_plan['color']}; border-radius: 10px; padding: 0.8rem 0.95rem; margin-bottom: 0.75rem;">

@@ -30,13 +30,8 @@ from app.models.registry import get_model_registry
 from app.core.farm_logger import (
     get_device_id,
     log_farm_entry,
-    load_farm_logs,
     get_local_training_data,
     blend_local_global,
-)
-from app.core.external_load_detector import (
-    SURFACE_CLUE_OPTIONS,
-    detect_external_organic_load,
 )
 from app.core.pond_manager import (
     FISH_SPECIES_OPTIONS,
@@ -49,6 +44,7 @@ from app.dashboard.components.health_badge import render_health_color_meter
 from app.dashboard.components.pond_widget import render_pond_selector_and_creator
 from app.dashboard.components.xai_explainer import render_xai_risk_breakdown
 from app.dashboard.components.reminder_widget import (
+    render_next_visit_advisor_box,
     compute_auto_next_visit_and_feed,
     render_record_feed_and_auto_schedule_box,
 )
@@ -235,22 +231,15 @@ def render_page() -> None:
                 stocking_density_val = 5000.0
                 tan_val = 0.50
 
-            surface_clue = st.selectbox(
-                "🪰 External Feed / Tray & Surface Check (Software Anomaly Input):",
-                options=SURFACE_CLUE_OPTIONS,
-                index=0,
-                help="Detects flies/insects, uneaten pellets on check tray, or runoff so we don't overfeed.",
-            )
-
             calc_feed_btn = st.form_submit_button("🔍 Check Fish & Calculate Today's Feed", use_container_width=True)
 
-        auto_plan = compute_auto_next_visit_and_feed(
+        # Box 2: Next Visit Check (Hours Scale)
+        revisit_days = render_next_visit_advisor_box(
             do_mg_l=float(do_val),
             temp_c=float(temp_val),
-            rec_feed_kg=float(feed_amount_val),
-            base_feed_kg=float(feed_amount_val),
+            feed_kg=float(feed_amount_val),
+            key_prefix="feed",
         )
-        revisit_days = max(1, round(auto_plan["hours_until"] / 24))
 
     # Backend Inferences
     registry = get_model_registry()
@@ -291,21 +280,6 @@ def render_page() -> None:
     base_feed = res_feed.get("baseline_feed_kg", feed_amount_val)
     reduction_pct = res_feed.get("reduction_percentage", 0.0)
     pred_weight = res_weight.get("predicted_next_weight_g", current_weight_val)
-
-    # Software-based external feed / organic load check (log residual + surface clue)
-    try:
-        _dev_id_ext = get_device_id()
-        _hist_logs = load_farm_logs(_dev_id_ext)
-    except Exception:
-        _hist_logs = pd.DataFrame()
-    ext_load = detect_external_organic_load(
-        df_logs=_hist_logs,
-        current_do=float(do_val),
-        surface_clue=surface_clue,
-    )
-    if ext_load["feed_multiplier"] < 1.0 and rec_feed > 0:
-        rec_feed = round(rec_feed * ext_load["feed_multiplier"], 1)
-        reduction_pct = max(reduction_pct, ext_load["reduction_pct"])
 
     # ── Auto-save to per-device farm log ───────────────────────────────────
     if calc_feed_btn:
@@ -437,18 +411,6 @@ def render_page() -> None:
             )
         if feed_saved_kg > 0:
             st.caption(f"💰 **Waste & Cost Saver:** Cutting feed today saves **{feed_saved_kg:.1f} kg** of feed and protects pond oxygen overnight.")
-
-        # Software External Feed / Organic Load Anomaly Card
-        st.markdown(
-            f"""
-            <div style="background-color: {ext_load['bg']}; border: 1.5px solid {ext_load['color']}; border-radius: 10px; padding: 0.85rem 1rem; margin-top: 0.75rem;">
-                <div style="font-size: 0.78rem; font-weight: 700; color: {ext_load['color']}; text-transform: uppercase;">🔍 Software External Feed & Organic Load Check</div>
-                <div style="font-size: 0.95rem; font-weight: 800; color: {ext_load['color']}; margin-top: 0.15rem;">{ext_load['status']}</div>
-                <div style="font-size: 0.83rem; color: #1e293b; margin-top: 0.3rem; line-height: 1.4;">{ext_load['summary']}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
 
     # Practical Feeding Rules of Thumb Below
     st.markdown("---")
