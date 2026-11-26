@@ -21,6 +21,7 @@ from app.dashboard.components.health_badge import render_health_color_meter
 from app.dashboard.components.registry_status import render_registry_status_bar
 from app.core.farm_logger import get_device_id, load_farm_logs
 from app.core.pond_manager import load_ponds
+from app.core.external_load_detector import detect_external_organic_load
 from app.core.reminders import (
     get_active_reminders,
     build_whatsapp_link,
@@ -220,6 +221,21 @@ def render_page() -> None:
             temp_c=latest_temp,
             title="🎨 Latest Water & Fish Health Status",
         )
+        if latest_do is not None and len(df_logs) >= 2:
+            ext_dash = detect_external_organic_load(
+                df_logs=df_logs.iloc[1:],
+                current_do=latest_do,
+                current_nh3=latest_nh3,
+            )
+            st.markdown(
+                f"""
+                <div style="background-color: {ext_dash['bg']}; border: 1.5px solid {ext_dash['color']}; border-radius: 10px; padding: 0.75rem 1rem; margin-top: 0.6rem;">
+                    <strong style="color:{ext_dash['color']};">🔍 External Feed / Organic Load Check: {ext_dash['status']}</strong><br>
+                    <span style="font-size:0.84rem; color:#1e293b;">{ext_dash['summary']}</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
         st.markdown("<br>", unsafe_allow_html=True)
 
     chart_df = df_logs.copy().iloc[::-1].reset_index(drop=True)
