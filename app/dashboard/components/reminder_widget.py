@@ -195,54 +195,52 @@ def compute_appropriate_revisit(
     ph: Optional[float] = None,
     temp_c: Optional[float] = None,
     feed_kg: Optional[float] = None,
-    planned_hours: int = 24,
+    planned_hours: int = 6,
 ) -> dict:
-    """Predict appropriate next visit (in hours) for fish feeding, pond check, and water change."""
+    """Predict appropriate next visit (in hours) based on 3-times-a-day feeding & water safety."""
     now_dt = datetime.now()
 
-    # 1. Predict safe next visit in hours
+    # 1. Predict safe next visit in hours (3 meals/day = every 6-8 hours when healthy)
     if (nh3_mg_l is not None and nh3_mg_l >= 0.10) or (do_mg_l is not None and do_mg_l < 2.5):
-        rec_hours = 6
-        water_change_hours = 0
+        rec_hours = 2
         water_change_text = "NOW (Within 1–2 hrs — Exchange 20–25% water)"
-        feed_visit_text = "Within 6–12 hrs (Check recovery before resuming feed)"
-        time_window = "Next 6–12 Hours / Early Dawn (06:00 AM)"
+        feed_visit_text = "Within 2–4 hrs (Hold feed & recheck oxygen recovery)"
+        time_window = "Urgent Recheck in 2 Hours"
         condition_reason = "Critical water/oxygen stress detected."
     elif (nh3_mg_l is not None and nh3_mg_l >= 0.05) or (do_mg_l is not None and do_mg_l < 3.5) or (ph is not None and (ph < 6.5 or ph > 8.8)) or (temp_c is not None and temp_c >= 33.0):
-        rec_hours = 12
-        water_change_hours = 24
+        rec_hours = 4
         water_change_text = "Within 24 Hours (15% fresh water exchange)"
-        feed_visit_text = "Within 12 Hours (Give reduced feed & recheck oxygen)"
-        time_window = "06:30 AM – 07:30 AM (Morning DO Minimum)"
-        condition_reason = "Moderate water stress — revisit within 12–24 hrs."
+        feed_visit_text = "Within 4–6 Hours (Give reduced feed & recheck oxygen)"
+        time_window = "Next Check in 4 Hours"
+        condition_reason = "Moderate water stress — revisit within 4–6 hrs."
     else:
         heavy_feed = feed_kg is not None and feed_kg >= 35.0
-        rec_hours = 24
-        water_change_hours = 168 if heavy_feed else 336  # 7 days vs 14 days
-        water_change_text = f"In {water_change_hours // 24} days ({(now_dt + timedelta(hours=water_change_hours)).strftime('%d %b %Y')}) — 10–15% refresh"
-        feed_visit_text = "Within 24 Hours (Daily feeding & morning pond check)"
-        time_window = "06:30 AM – 08:00 AM (Routine Morning Visit)"
-        condition_reason = "Pond water is healthy; fish need daily feeding every 24 hrs."
+        rec_hours = 6
+        water_change_days = 7 if heavy_feed else 14
+        water_change_text = f"In {water_change_days} days ({(now_dt + timedelta(days=water_change_days)).strftime('%d %b %Y')}) — 10–15% refresh"
+        feed_visit_text = "Within 6–8 Hours (3 meals/day: Morning, Mid-Day & Evening)"
+        time_window = "Morning 07:00 AM • Mid-Day 01:00 PM • Evening 05:30 PM"
+        condition_reason = "Fish need feeding 3 times a day (every 6–8 hours)."
 
-    # 2. Color verdict on farmer's planned_hours
-    if planned_hours > 48 or (rec_hours <= 12 and planned_hours > rec_hours):
+    # 2. Color verdict on farmer's planned_hours (3 meals/day rule)
+    if planned_hours > 12 or (rec_hours <= 4 and planned_hours > rec_hours):
         urgency = "CRITICAL (RED)"
         color = "#dc2626"
         bg = "#fef2f2"
-        if planned_hours > 48:
-            gap_warning = f"🔴 DANGER: Waiting {planned_hours} hours ({planned_hours/24:.1f} days) is TOO LONG! Fish need feeding & water checks within {rec_hours} hrs."
+        if planned_hours > 12:
+            gap_warning = f"🔴 DANGER: Waiting {planned_hours} hours is TOO LONG! Fish must be fed 3 times a day (every 6–8 hrs). Recommended: within {rec_hours} hrs."
         else:
             gap_warning = f"🔴 DANGER: {condition_reason} Do not wait {planned_hours} hrs — visit within {rec_hours} hrs!"
-    elif planned_hours > 24:
+    elif planned_hours > 8:
         urgency = "CAUTION (YELLOW)"
         color = "#d97706"
         bg = "#fffbeb"
-        gap_warning = f"🟡 CAUTION: {planned_hours} hours is longer than daily feeding. Recommended visit: within {rec_hours} hrs."
+        gap_warning = f"🟡 CAUTION: {planned_hours} hours exceeds the 6–8 hr feeding gap (3 meals/day). Recommended visit: within {rec_hours} hrs."
     else:
         urgency = "SAFE (GREEN)"
         color = "#059669"
         bg = "#ecfdf5"
-        gap_warning = f"🟢 GOOD PLAN: Visiting within {planned_hours} hours keeps feeding and water safety on track."
+        gap_warning = f"🟢 GOOD PLAN: Visiting within {planned_hours} hours matches the 3-times-a-day feeding & check schedule."
 
     rec_dt = now_dt + timedelta(hours=rec_hours)
     return {
@@ -275,12 +273,12 @@ def render_next_visit_advisor_box(
             planned_hours = st.slider(
                 "Within how many hours do you plan to visit next?",
                 min_value=1,
-                max_value=72,
-                value=st.session_state.get(f"{key_prefix}_planned_hours", 24),
+                max_value=48,
+                value=min(48, st.session_state.get(f"{key_prefix}_planned_hours", 6)),
                 step=1,
                 key=f"{key_prefix}_slider_hours",
             )
-            st.caption(f"⏱️ Selected: **{planned_hours} hours** (~{planned_hours / 24:.1f} days)")
+            st.caption(f"⏱️ Selected: **{planned_hours} hours** (3 meals/day = every 6–8 hrs)")
             check_visit_btn = st.form_submit_button(
                 "🔍 Check Appropriate Next Visit Time",
                 use_container_width=True,
@@ -422,35 +420,49 @@ def compute_auto_next_visit_and_feed(
     ph: Optional[float] = None,
     now: Optional[datetime] = None,
 ) -> dict:
-    """Automatically predict when the next visit should be and how much feed to bring."""
+    """Automatically predict when the next visit should be (3 meals/day) and how much feed to bring."""
     now = now or datetime.now()
 
     if (nh3_mg_l is not None and nh3_mg_l >= 0.10) or do_mg_l < 2.5:
-        hours_until = 6
-        revisit_dt = (now + timedelta(hours=6)).replace(minute=0, second=0, microsecond=0)
+        hours_until = 2
+        revisit_dt = (now + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
         next_feed_kg = 0.0
         urgency = "CRITICAL (RED)"
         color = "#dc2626"
         bg = "#fef2f2"
-        reason = "🔴 Critical oxygen/water stress — recheck pond in 6 hours. Do NOT bring feed until oxygen recovers."
+        reason = "🔴 Critical oxygen/water stress — recheck pond in 2 hours. Do NOT bring feed until oxygen recovers."
         water_text = "Exchange 20–25% water TODAY + run aerators"
     elif (nh3_mg_l is not None and nh3_mg_l >= 0.05) or do_mg_l < 3.5 or temp_c >= 33.0:
-        hours_until = 12
-        revisit_dt = (now + timedelta(hours=12)).replace(minute=0, second=0, microsecond=0)
-        next_feed_kg = round(max(0.0, rec_feed_kg if rec_feed_kg > 0 else base_feed_kg * 0.5), 1)
+        hours_until = 4
+        revisit_dt = (now + timedelta(hours=4)).replace(minute=0, second=0, microsecond=0)
+        daily_feed = rec_feed_kg if rec_feed_kg > 0 else base_feed_kg * 0.5
+        next_feed_kg = round(max(0.0, daily_feed / 3.0), 1)
         urgency = "CAUTION (YELLOW)"
         color = "#d97706"
         bg = "#fffbeb"
-        reason = f"🟡 Moderate water stress — next visit in 12 hours ({revisit_dt.strftime('%d %b, %I:%M %p')}) with reduced feed."
+        reason = f"🟡 Moderate water stress — next visit in 4 hours ({revisit_dt.strftime('%d %b, %I:%M %p')}) with light meal."
         water_text = "Plan 15% fresh water exchange within 24 hours"
     else:
-        hours_until = 24
-        revisit_dt = (now + timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0)
-        next_feed_kg = round(max(0.0, rec_feed_kg if rec_feed_kg > 0 else base_feed_kg), 1)
+        # Healthy pond: 3 meals/day (Morning 7 AM, Mid-Day 1 PM, Evening 5:30 PM)
+        daily_feed = rec_feed_kg if rec_feed_kg > 0 else base_feed_kg
+        hr = now.hour
+        if hr < 11:
+            revisit_dt = now.replace(hour=13, minute=0, second=0, microsecond=0)
+            meal_label = "Mid-Day Feed (1:00 PM)"
+            next_feed_kg = round(daily_feed * 0.40, 1)
+        elif hr < 16:
+            revisit_dt = now.replace(hour=17, minute=30, second=0, microsecond=0)
+            meal_label = "Evening Feed (5:30 PM)"
+            next_feed_kg = round(daily_feed * 0.30, 1)
+        else:
+            revisit_dt = (now + timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0)
+            meal_label = "Morning Feed (7:00 AM)"
+            next_feed_kg = round(daily_feed * 0.30, 1)
+        hours_until = max(1, round((revisit_dt - now).total_seconds() / 3600.0))
         urgency = "SAFE (GREEN)"
         color = "#059669"
         bg = "#ecfdf5"
-        reason = f"🟢 Pond is healthy — next morning visit tomorrow at 07:00 AM ({revisit_dt.strftime('%d %b %Y')})."
+        reason = f"🟢 Healthy (3 meals/day) — next visit for {meal_label} on {revisit_dt.strftime('%d %b, %I:%M %p')}."
         water_text = "Routine 10–15% fresh water top-up every 7–14 days"
 
     return {

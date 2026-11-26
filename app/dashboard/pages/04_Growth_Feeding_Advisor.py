@@ -399,13 +399,13 @@ def render_page() -> None:
         render_health_color_meter(
             do_mg_l=float(do_val),
             temp_c=float(temp_val),
-            planned_hours=st.session_state.get("feed_planned_hours", 24),
+            planned_hours=st.session_state.get("feed_planned_hours", 6),
             title="🎨 Color Health Status (Water & Fish)",
         )
         render_xai_risk_breakdown(
             do_mg_l=float(do_val),
             temp_c=float(temp_val),
-            planned_hours=st.session_state.get("feed_planned_hours", 24),
+            planned_hours=st.session_state.get("feed_planned_hours", 6),
         )
 
         # Creative: Local Farm Learning Badge + Daily Meal Split Schedule

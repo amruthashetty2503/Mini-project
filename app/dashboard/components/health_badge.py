@@ -79,16 +79,16 @@ def evaluate_water_and_fish_health(
             water_reasons.append(f"Warm water ({temp_c:.1f}°C)")
 
     if planned_hours is not None:
-        if planned_hours > 48:
+        if planned_hours > 12:
             water_score -= 55
             fish_score -= 65
-            water_reasons.append(f"{planned_hours}-hr gap too long without water check")
-            fish_reasons.append(f"No feeding/check for {planned_hours} hrs = starvation risk")
-        elif planned_hours > 24:
+            water_reasons.append(f"{planned_hours}-hr gap too long without pond check")
+            fish_reasons.append(f"Missed 3x/day feeding ({planned_hours} hrs gap)")
+        elif planned_hours > 8:
             water_score -= 22
             fish_score -= 28
-            water_reasons.append(f"{planned_hours}-hr gap is longer than daily check")
-            fish_reasons.append(f"Fish need daily feed within 24 hrs")
+            water_reasons.append(f"{planned_hours}-hr gap exceeds 6–8 hr meal cycle")
+            fish_reasons.append("Feed 3 times a day (every 6–8 hrs)")
     elif revisit_days is not None:
         if revisit_days >= 25:
             water_score -= 55
