@@ -35,9 +35,9 @@ CUSTOM_CSS = """
     }
 
     .stApp {
-        background-color: #f8fafc !important;
+        background-color: #f4f7f9 !important;
         color: #0f172a !important;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     }
 
     /* Headings outside hero banners */
@@ -160,12 +160,12 @@ CUSTOM_CSS = """
     [data-testid="stMarkdownContainer"] .aquaculture-header,
     .stApp .aquaculture-header,
     .stApp [data-testid="stMarkdownContainer"] .aquaculture-header {
-        background: linear-gradient(135deg, #0c2340 0%, #0d5c75 100%) !important;
+        background: linear-gradient(135deg, #0f4c5c 0%, #0d9488 100%) !important;
         color: #ffffff !important;
-        padding: 1.5rem 2rem !important;
-        border-radius: 8px !important;
-        margin-bottom: 1.5rem !important;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08) !important;
+        padding: 1.35rem 1.75rem !important;
+        border-radius: 14px !important;
+        margin-bottom: 1.15rem !important;
+        box-shadow: 0 6px 18px rgba(15, 76, 92, 0.16) !important;
         width: 100% !important;
         max-width: 100% !important;
         box-sizing: border-box !important;
@@ -310,10 +310,11 @@ CUSTOM_CSS = """
     section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"],
     section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a.active,
     section[data-testid="stSidebar"] a[data-testid="stSidebarNavLink"]:has(span[data-testid="stSidebarNavLinkText"][aria-current="page"]) {
-        background-color: #e0f2fe !important;
-        color: #0c2340 !important;
+        background-color: #f0fdfa !important;
+        color: #0f766e !important;
         font-weight: 700 !important;
-        border-left: 4px solid #0d5c75 !important;
+        border-left: 4px solid #0d9488 !important;
+        border-radius: 8px !important;
     }
     section[data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"] span,
     section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"] span {
@@ -480,12 +481,11 @@ CUSTOM_CSS = """
     .aqua-metric-card {
         background-color: #ffffff;
         border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
-        padding: 1.25rem;
+        border-radius: 12px;
+        padding: 1.15rem 1.25rem;
         margin-bottom: 1rem;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-        transition: border-color 0.15s ease-in-out;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
         width: 100% !important;
         max-width: 100% !important;
         box-sizing: border-box !important;
@@ -493,7 +493,15 @@ CUSTOM_CSS = """
         word-wrap: break-word !important;
     }
     .aqua-metric-card:hover {
-        border-color: #0d5c75;
+        border-color: #0d9488;
+        box-shadow: 0 4px 12px rgba(13, 148, 136, 0.1);
+    }
+    /* Clean rounded forms and bordered containers */
+    div[data-testid="stForm"],
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #ffffff !important;
+        border-radius: 12px !important;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
     }
     .aqua-metric-title {
         font-size: 0.85rem;

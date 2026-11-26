@@ -4,11 +4,10 @@ import streamlit as st
 
 
 def render_decision_support_banner() -> None:
-    """Render friendly farmer advisory banner."""
+    """Render clean, compact farmer advisory strip."""
     html = """
-    <div style="box-sizing: border-box; width: 100%; max-width: 100%; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 0.65rem 1rem; margin-bottom: 0.85rem; font-size: 0.85rem; color: #166534; line-height: 1.45;">
-        <strong>👨‍🌾 Decision-Support Guide for Farmers:</strong>
-        This tool gives recommendations to help you care for your ponds. It provides observational analytics and decision-support guidance for qualified farm managers. Always check your pond water before operating aerators or adding feed. Executes <strong>zero automated control commands</strong> (<code>is_automatic_control = False</code>).
+    <div style="box-sizing: border-box; width: 100%; max-width: 100%; background: #f0fdfa; border: 1px solid #99f6e4; border-left: 4px solid #0d9488; border-radius: 10px; padding: 0.55rem 0.95rem; margin-bottom: 1rem; font-size: 0.83rem; color: #115e59; line-height: 1.4;">
+        <strong>👨‍🌾 Farmer Decision-Support:</strong> Check your pond water before operating aerators or adding feed (<code>is_automatic_control = False</code>).
     </div>
     """
     st.markdown(html, unsafe_allow_html=True)

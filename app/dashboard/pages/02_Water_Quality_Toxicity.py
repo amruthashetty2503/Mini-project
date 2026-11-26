@@ -68,25 +68,9 @@ def render_page() -> None:
     )
 
     render_decision_support_banner()
-    render_multi_week_observation_banner()
 
-    # Practice mode option neatly tucked away
-    with st.expander("⚙️ Switch Mode: Field Check vs Practice Simulation", expanded=False):
-        mode = st.radio(
-            "Select Operating Mode:",
-            options=["Manual Field Inspection Entry (Operational)", "Simulated Benchmark Scenario (Demonstration Only)"],
-            index=0,
-            horizontal=True,
-        )
-    is_simulated = "Simulated" in mode if 'mode' in locals() else False
+    is_simulated = False
     _, status_tag, operational_permitted = detect_simulation_source(is_simulated_flag=is_simulated)
-
-    if is_simulated:
-        render_simulation_warning_banner()
-        st.warning(
-            f"**Operational Gating Status:** `{status_tag}`. "
-            f"Operational farm use permitted = `{operational_permitted}`."
-        )
 
     # 2-COLUMN SIDE-BY-SIDE LAYOUT: Left = Inputs, Right = Instant Output / Verdict
     col_input, col_output = st.columns([1, 1], gap="large")
