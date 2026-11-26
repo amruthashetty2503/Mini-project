@@ -129,8 +129,9 @@ def schedule_revisit_and_water_reminders(
     do_mg_l: Optional[float] = None,
     ph: Optional[float] = None,
     phone: str = "",
+    next_feed_kg: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
-    """Create and save 2 reminders (visit-time reminder + water change).
+    """Create and save reminders (visit-time reminder with feed amount + water change).
 
     Notifications are sent:
       1. Immediately when the schedule is created (confirmation)
@@ -145,17 +146,19 @@ def schedule_revisit_and_water_reminders(
         nh3_mg_l=nh3_mg_l, do_mg_l=do_mg_l, ph=ph, revisit_dt=revisit_dt, now=now
     )
 
+    feed_note = f" Bring {next_feed_kg:.1f} kg feed." if next_feed_kg is not None else ""
     new_items = [
         {
             "id": str(uuid.uuid4())[:8],
             "kind": "VISIT_TIME",
-            "title": f"🐟 Revisit Time: {pond_name}",
-            "message": f"It's time to visit {pond_name}! Check fish behavior, water color, and feed the fish. Scheduled at {revisit_dt.strftime('%I:%M %p')}.",
+            "title": f"🐟 Revisit Time: {pond_name}" + (f" (Bring {next_feed_kg:.1f} kg)" if next_feed_kg is not None else ""),
+            "message": f"It's time to visit {pond_name}!{feed_note} Check fish behavior & water color. Scheduled at {revisit_dt.strftime('%I:%M %p')}.",
             "pond_name": pond_name,
             "revisit_at": revisit_dt.isoformat(),
             "scheduled_at": revisit_dt.isoformat(),
             "created_at": now.isoformat(),
             "phone": phone.strip(),
+            "next_feed_kg": round(float(next_feed_kg), 1) if next_feed_kg is not None else None,
             "notified": False,
             "dismissed": False,
         },

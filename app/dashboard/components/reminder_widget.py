@@ -4,7 +4,7 @@ from datetime import datetime, date, time, timedelta
 from typing import Optional
 import streamlit as st
 
-from app.core.farm_logger import get_device_id
+from app.core.farm_logger import get_device_id, log_farm_entry
 from app.core.pond_manager import load_ponds
 from app.core.reminders import (
     schedule_revisit_and_water_reminders,
@@ -132,23 +132,28 @@ def trigger_and_display_scheduled_reminders(
         do_mg_l=do_mg_l,
         ph=ph,
         phone=sched_info.get("phone", ""),
+        next_feed_kg=sched_info.get("next_feed_kg"),
     )
 
     visit_rem = next((x for x in created if x["kind"] == "VISIT_TIME"), created[0])
     water_rem = next((x for x in created if x["kind"] == "WATER_CHANGE"), created[-1])
     visit_dt_str = datetime.fromisoformat(visit_rem["scheduled_at"]).strftime("%d %b %Y, %I:%M %p")
+    next_feed_val = sched_info.get("next_feed_kg")
+    feed_line = f"\n- 🥣 **Feed to Bring Next Time:** {next_feed_val:.1f} kg" if next_feed_val is not None else ""
 
     st.success(
         f"🔔 **Schedule Created for {sched_info['pond_name']}:**\n"
-        f"- 🐟 **Visit Reminder:** {visit_dt_str} (notification at this time)\n"
+        f"- 🐟 **Visit Date & Time:** {visit_dt_str}"
+        f"{feed_line}\n"
         f"- 💧 **Water Change:** {water_rem.get('label', 'Scheduled')}\n\n"
         f"📲 Notifications will be sent now (confirmation) and at the scheduled visit time."
     )
 
     # ── IMMEDIATE CREATION NOTIFICATION (Toast + WhatsApp) ──
+    feed_short = f" Bring {next_feed_val:.1f} kg feed." if next_feed_val is not None else ""
     creation_msg = (
         f"✅ Pond visit scheduled for {sched_info['pond_name']} on "
-        f"{sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}. "
+        f"{sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}.{feed_short} "
         f"You will be reminded at the visit time."
     )
     send_windows_toast(
@@ -158,10 +163,12 @@ def trigger_and_display_scheduled_reminders(
     st.toast(f"✅ Visit scheduled for {sched_info['pond_name']} on {visit_dt_str}", icon="🔔")
 
     # ── IMMEDIATE WHATSAPP CREATION MESSAGE ──
+    wa_feed = f"\n• Feed to Bring: {next_feed_val:.1f} kg" if next_feed_val is not None else ""
     wa_creation = (
         f"🐟 Fish Farm Schedule Confirmed!\n"
         f"• Pond: {sched_info['pond_name']}\n"
-        f"• Visit: {sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}\n"
+        f"• Next Visit: {sched_info['revisit_dt'].strftime('%d %b %Y at %I:%M %p')}"
+        f"{wa_feed}\n"
         f"• Water Change: {water_rem['message']}\n"
         f"You will get a reminder at the visit time."
     )
@@ -404,3 +411,207 @@ def render_schedule_revisit_box(
                         cancel_or_complete_visit(device_id, v_pond, v_rev)
                         st.success(f"Visit for {v_pond} marked completed & alerts cancelled.")
                         st.rerun()
+
+
+def compute_auto_next_visit_and_feed(
+    do_mg_l: float,
+    temp_c: float,
+    rec_feed_kg: float,
+    base_feed_kg: float,
+    nh3_mg_l: Optional[float] = None,
+    ph: Optional[float] = None,
+    now: Optional[datetime] = None,
+) -> dict:
+    """Automatically predict when the next visit should be and how much feed to bring."""
+    now = now or datetime.now()
+
+    if (nh3_mg_l is not None and nh3_mg_l >= 0.10) or do_mg_l < 2.5:
+        hours_until = 6
+        revisit_dt = (now + timedelta(hours=6)).replace(minute=0, second=0, microsecond=0)
+        next_feed_kg = 0.0
+        urgency = "CRITICAL (RED)"
+        color = "#dc2626"
+        bg = "#fef2f2"
+        reason = "🔴 Critical oxygen/water stress — recheck pond in 6 hours. Do NOT bring feed until oxygen recovers."
+        water_text = "Exchange 20–25% water TODAY + run aerators"
+    elif (nh3_mg_l is not None and nh3_mg_l >= 0.05) or do_mg_l < 3.5 or temp_c >= 33.0:
+        hours_until = 12
+        revisit_dt = (now + timedelta(hours=12)).replace(minute=0, second=0, microsecond=0)
+        next_feed_kg = round(max(0.0, rec_feed_kg if rec_feed_kg > 0 else base_feed_kg * 0.5), 1)
+        urgency = "CAUTION (YELLOW)"
+        color = "#d97706"
+        bg = "#fffbeb"
+        reason = f"🟡 Moderate water stress — next visit in 12 hours ({revisit_dt.strftime('%d %b, %I:%M %p')}) with reduced feed."
+        water_text = "Plan 15% fresh water exchange within 24 hours"
+    else:
+        hours_until = 24
+        revisit_dt = (now + timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0)
+        next_feed_kg = round(max(0.0, rec_feed_kg if rec_feed_kg > 0 else base_feed_kg), 1)
+        urgency = "SAFE (GREEN)"
+        color = "#059669"
+        bg = "#ecfdf5"
+        reason = f"🟢 Pond is healthy — next morning visit tomorrow at 07:00 AM ({revisit_dt.strftime('%d %b %Y')})."
+        water_text = "Routine 10–15% fresh water top-up every 7–14 days"
+
+    return {
+        "hours_until": hours_until,
+        "revisit_dt": revisit_dt,
+        "next_feed_kg": next_feed_kg,
+        "urgency": urgency,
+        "color": color,
+        "bg": bg,
+        "reason": reason,
+        "water_text": water_text,
+    }
+
+
+def render_record_feed_and_auto_schedule_box(
+    do_mg_l: float,
+    temp_c: float,
+    rec_feed_kg: float,
+    base_feed_kg: float,
+    fish_weight_g: float,
+    nh3_mg_l: Optional[float] = None,
+    ph: Optional[float] = None,
+    key_prefix: str = "feed",
+) -> dict:
+    """Record actual feed put today, auto-predict next visit & feed needed, and schedule it."""
+    auto_plan = compute_auto_next_visit_and_feed(
+        do_mg_l=do_mg_l,
+        temp_c=temp_c,
+        rec_feed_kg=rec_feed_kg,
+        base_feed_kg=base_feed_kg,
+        nh3_mg_l=nh3_mg_l,
+        ph=ph,
+    )
+
+    device_id = get_device_id()
+    saved_ponds = [p["pond_id"] for p in load_ponds(device_id)]
+    pond_default = st.session_state.get(
+        "active_selected_pond",
+        st.session_state.get(f"{key_prefix}_selected_pond", saved_ponds[0] if saved_ponds else "Pond 1"),
+    )
+
+    with st.container(border=True):
+        st.markdown("#### 2️⃣ Record Today's Feed & Auto-Schedule Next Visit")
+        st.markdown(
+            f"""
+            <div style="background-color: {auto_plan['bg']}; border: 1.5px solid {auto_plan['color']}; border-radius: 10px; padding: 0.8rem 0.95rem; margin-bottom: 0.75rem;">
+                <div style="font-weight: 800; color: {auto_plan['color']}; font-size: 0.92rem;">
+                    {auto_plan['reason']}
+                </div>
+                <div style="font-size: 0.85rem; color: #1e293b; margin-top: 0.4rem; line-height: 1.5;">
+                    📅 <strong>Auto Next Visit:</strong> {auto_plan['revisit_dt'].strftime('%d %b %Y, %I:%M %p')} (in {auto_plan['hours_until']} hrs)<br>
+                    🥣 <strong>Feed to Bring Next Time:</strong> {auto_plan['next_feed_kg']:.1f} kg<br>
+                    💧 <strong>Water Care:</strong> {auto_plan['water_text']}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        with st.form(f"{key_prefix}_auto_record_schedule_form"):
+            rc1, rc2 = st.columns(2)
+            with rc1:
+                if saved_ponds:
+                    idx = saved_ponds.index(pond_default) if pond_default in saved_ponds else 0
+                    pond_name = st.selectbox("Pond:", options=saved_ponds, index=idx, key=f"{key_prefix}_auto_pond_sel")
+                else:
+                    pond_name = st.text_input("Pond Name / ID:", value=pond_default, key=f"{key_prefix}_auto_pond")
+                feed_given_today = st.number_input(
+                    "🥣 Actual Feed Put Today (kg):",
+                    min_value=0.0,
+                    max_value=2000.0,
+                    value=float(round(rec_feed_kg, 1)),
+                    step=0.5,
+                    format="%.1f",
+                    key=f"{key_prefix}_actual_given",
+                )
+            with rc2:
+                next_feed_to_bring = st.number_input(
+                    "📦 Feed Needed Next Visit (kg):",
+                    min_value=0.0,
+                    max_value=2000.0,
+                    value=float(auto_plan["next_feed_kg"]),
+                    step=0.5,
+                    format="%.1f",
+                    key=f"{key_prefix}_next_bring",
+                )
+                phone = st.text_input(
+                    "Mobile / WhatsApp (Optional):",
+                    value="",
+                    placeholder="e.g. 919876543210",
+                    key=f"{key_prefix}_auto_phone",
+                )
+
+            submit_btn = st.form_submit_button(
+                "✅ Record Feed Given & Schedule Next Visit",
+                use_container_width=True,
+            )
+
+        if submit_btn:
+            # 1. Record today's actual feed put into farm logs
+            try:
+                log_farm_entry(
+                    device_id=device_id,
+                    page="feeding_recorded",
+                    inputs={
+                        "temp_c": temp_c,
+                        "do_mg_l": do_mg_l,
+                        "fish_weight_g": fish_weight_g,
+                        "feed_kg": feed_given_today,
+                        "revisit_days": max(1, round(auto_plan["hours_until"] / 24)),
+                    },
+                    results={
+                        "rec_feed_kg": feed_given_today,
+                        "pond_name": pond_name,
+                        "next_visit_at": auto_plan["revisit_dt"].strftime("%Y-%m-%d %H:%M"),
+                        "next_feed_kg": next_feed_to_bring,
+                    },
+                )
+            except Exception:
+                pass
+
+            # 2. Schedule the reminder with exact Date, Time, and Feed Amount
+            sched_info = {
+                "pond_name": pond_name,
+                "revisit_dt": auto_plan["revisit_dt"],
+                "phone": phone,
+                "enable_reminders": True,
+                "next_feed_kg": next_feed_to_bring,
+            }
+            trigger_and_display_scheduled_reminders(
+                sched_info,
+                nh3_mg_l=nh3_mg_l,
+                do_mg_l=do_mg_l,
+                ph=ph,
+                key_prefix=f"{key_prefix}_auto",
+            )
+
+        # Active scheduled visits with Done / Cancel button
+        active = get_active_reminders(device_id)
+        all_active = active["due"] + active["upcoming"]
+        visits = {}
+        for item in all_active:
+            v_key = (item.get("pond_name", "Pond"), item.get("revisit_at", ""))
+            if v_key[1] and v_key not in visits:
+                visits[v_key] = item
+        if visits:
+            st.markdown("---")
+            st.markdown("**📋 Scheduled Visits (Done / Cancel):**")
+            for (v_pond, v_rev), v_item in list(visits.items())[:4]:
+                try:
+                    v_str = datetime.fromisoformat(v_rev).strftime("%d %b %Y, %I:%M %p")
+                except Exception:
+                    v_str = v_rev
+                feed_tag = f" | 🥣 {v_item['next_feed_kg']:.1f} kg" if v_item.get("next_feed_kg") is not None else ""
+                vc1, vc2 = st.columns([3, 1.3])
+                with vc1:
+                    st.caption(f"🗓️ **{v_pond}** — {v_str}{feed_tag}")
+                with vc2:
+                    if st.button("✅ Done / Cancel", key=f"{key_prefix}_autocancel_{v_pond}_{v_rev}", use_container_width=True):
+                        cancel_or_complete_visit(device_id, v_pond, v_rev)
+                        st.success(f"Visit for {v_pond} completed & removed.")
+                        st.rerun()
+
+    return auto_plan

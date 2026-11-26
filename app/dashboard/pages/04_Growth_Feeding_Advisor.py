@@ -44,8 +44,8 @@ from app.dashboard.components.health_badge import render_health_color_meter
 from app.dashboard.components.pond_widget import render_pond_selector_and_creator
 from app.dashboard.components.xai_explainer import render_xai_risk_breakdown
 from app.dashboard.components.reminder_widget import (
-    render_next_visit_advisor_box,
-    render_schedule_revisit_box,
+    compute_auto_next_visit_and_feed,
+    render_record_feed_and_auto_schedule_box,
 )
 
 
@@ -232,20 +232,13 @@ def render_page() -> None:
 
             calc_feed_btn = st.form_submit_button("🔍 Check Fish & Calculate Today's Feed", use_container_width=True)
 
-        # Box 2: Separate Next Visit Check Box (Feed & Water Change Predictor)
-        revisit_days = render_next_visit_advisor_box(
+        auto_plan = compute_auto_next_visit_and_feed(
             do_mg_l=float(do_val),
             temp_c=float(temp_val),
-            feed_kg=float(feed_amount_val),
-            key_prefix="feed",
+            rec_feed_kg=float(feed_amount_val),
+            base_feed_kg=float(feed_amount_val),
         )
-
-        # Box 3: Separate Schedule Day & Time Box
-        render_schedule_revisit_box(
-            do_mg_l=float(do_val),
-            default_days=revisit_days,
-            key_prefix="feed",
-        )
+        revisit_days = max(1, round(auto_plan["hours_until"] / 24))
 
     # Backend Inferences
     registry = get_model_registry()
@@ -307,6 +300,17 @@ def render_page() -> None:
             )
         except Exception:
             pass
+
+    with col_input:
+        # Box 2: Record actual feed put today & auto-schedule next visit with feed amount
+        auto_plan = render_record_feed_and_auto_schedule_box(
+            do_mg_l=float(do_val),
+            temp_c=float(temp_val),
+            rec_feed_kg=float(rec_feed),
+            base_feed_kg=float(base_feed),
+            fish_weight_g=float(current_weight_val),
+            key_prefix="feed",
+        )
 
     # Render Output into Right Column
     with col_output:
@@ -378,43 +382,28 @@ def render_page() -> None:
         except Exception:
             pass
 
-        # Creative 3-Meal Feeding Split Timeline
-        morning_kg = rec_feed * 0.30
-        afternoon_kg = rec_feed * 0.40
-        evening_kg = rec_feed * 0.30
+        # Next Visit & Feed to Bring Summary (aligned with auto-predicted revisit)
         feed_saved_kg = max(0.0, base_feed - rec_feed)
-
-        st.markdown("#### 🍽️ Creative Daily Meal Split Planner")
-        m1, m2, m3 = st.columns(3)
-        with m1:
+        st.markdown("#### 📅 Next Visit & Feed Plan")
+        nv1, nv2 = st.columns(2)
+        with nv1:
             st.markdown(
                 f"""
-                <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:0.7rem; text-align:center;">
-                    <div style="font-size:0.8rem; font-weight:700; color:#166534;">🌅 Morning (8–9 AM)</div>
-                    <div style="font-size:1.2rem; font-weight:800; color:#15803d;">{morning_kg:.1f} kg</div>
-                    <div style="font-size:0.72rem; color:#334155;">30% after sunrise</div>
+                <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; padding:0.85rem; text-align:center;">
+                    <div style="font-size:0.8rem; font-weight:700; color:#0f766e;">⏰ Next Visit Time</div>
+                    <div style="font-size:1.1rem; font-weight:800; color:#0d9488; margin-top:0.2rem;">{auto_plan['revisit_dt'].strftime('%d %b, %I:%M %p')}</div>
+                    <div style="font-size:0.75rem; color:#334155;">In {auto_plan['hours_until']} hours</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-        with m2:
+        with nv2:
             st.markdown(
                 f"""
-                <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:8px; padding:0.7rem; text-align:center;">
-                    <div style="font-size:0.8rem; font-weight:700; color:#1e40af;">☀️ Mid-Day (1–2 PM)</div>
-                    <div style="font-size:1.2rem; font-weight:800; color:#1d4ed8;">{afternoon_kg:.1f} kg</div>
-                    <div style="font-size:0.72rem; color:#334155;">40% peak oxygen</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        with m3:
-            st.markdown(
-                f"""
-                <div style="background:#fefce8; border:1px solid #fde047; border-radius:8px; padding:0.7rem; text-align:center;">
-                    <div style="font-size:0.8rem; font-weight:700; color:#854d0e;">🌇 Evening (5–6 PM)</div>
-                    <div style="font-size:1.2rem; font-weight:800; color:#a16207;">{evening_kg:.1f} kg</div>
-                    <div style="font-size:0.72rem; color:#334155;">30% (skip if cloudy)</div>
+                <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:10px; padding:0.85rem; text-align:center;">
+                    <div style="font-size:0.8rem; font-weight:700; color:#1e40af;">📦 Feed to Bring Next Time</div>
+                    <div style="font-size:1.1rem; font-weight:800; color:#1d4ed8; margin-top:0.2rem;">{auto_plan['next_feed_kg']:.1f} kg</div>
+                    <div style="font-size:0.75rem; color:#334155;">Auto-calculated from pond health</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
